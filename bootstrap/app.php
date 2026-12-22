@@ -14,6 +14,17 @@ return Application::configure(basePath: dirname(__DIR__))
     )
 
     ->withMiddleware(function (Middleware $middleware): void {
+
+        // Trust forwarded headers from the Kubernetes pod network (Traefik).
+        $middleware->trustProxies(
+            at: ['10.42.0.0/16'],
+            headers: Request::HEADER_X_FORWARDED_FOR |
+                Request::HEADER_X_FORWARDED_HOST |
+                Request::HEADER_X_FORWARDED_PORT |
+                Request::HEADER_X_FORWARDED_PROTO |
+                Request::HEADER_X_FORWARDED_PREFIX
+        );
+
         $middleware->alias([
             'admin' => EnsureUserIsAdmin::class,
         ]);
