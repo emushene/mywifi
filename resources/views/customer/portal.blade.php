@@ -8,103 +8,138 @@
     <title>Wi-Fi Packages | SwordTech Kenya</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="min-h-screen">
+<body class="min-h-screen bg-brand-50">
     <header class="border-b border-slate-200 bg-white">
-        <div class="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
+        <div class="mx-auto flex max-w-5xl items-center justify-between gap-3 px-3 py-3 sm:px-6">
             @include('partials.brand', ['href' => route('customer.portal')])
         </div>
     </header>
 
     <main>
-        <section class="bg-brand-950 px-4 py-12 text-center text-white sm:px-6 sm:py-16">
-            <p class="text-xs font-bold uppercase tracking-[0.2em] text-white/70">SwordTech connectivity</p>
-            <h1 class="mx-auto mt-3 max-w-3xl text-3xl font-bold tracking-tight sm:text-4xl">Reliable internet, made simple.</h1>
-            <p class="mx-auto mt-3 max-w-xl text-sm leading-6 text-white/75 sm:text-base">Choose a Wi-Fi package for your location and get connected in just a few steps.</p>
+        <section class="bg-brand-950 px-3 py-5 text-white sm:px-6 sm:py-7">
+            <div class="mx-auto max-w-5xl">
+                <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <h1 class="text-xl font-bold tracking-tight sm:text-2xl">Fast Wi-Fi, instant M-Pesa</h1>
+                        <p class="mt-0.5 text-xs text-white/75 sm:text-sm">Pick a plan below or reconnect your active session.</p>
+                    </div>
+                    <form class="flex w-full gap-2 sm:w-auto sm:min-w-[340px]" id="reconnectForm">
+                        <input
+                            class="min-h-10 flex-1 rounded-xl border border-white/20 bg-white px-3 py-2 text-sm text-slate-950 placeholder:text-slate-400 focus:border-brand-100 focus:outline-none focus:ring-2 focus:ring-white/30"
+                            type="text"
+                            id="reconnectIdentifier"
+                            name="identifier"
+                            placeholder="Already paid? Phone or receipt"
+                            required
+                            maxlength="50"
+                        >
+                        <button
+                            class="inline-flex min-h-10 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/20 disabled:opacity-60 sm:text-sm"
+                            type="submit"
+                            id="reconnectButton"
+                        >
+                            Reconnect
+                        </button>
+                    </form>
+                </div>
+                <div class="hidden mt-3 rounded-xl border px-3 py-2 text-xs leading-5 sm:text-sm" id="reconnectMessage" role="status" aria-live="polite"></div>
+            </div>
         </section>
 
-        <div class="mx-auto flex max-w-7xl flex-col gap-10 px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
+        <div class="mx-auto max-w-5xl px-3 py-4 sm:px-6 sm:py-8" id="packages-section">
             @if($packages->isEmpty())
-                <section class="rounded-2xl border border-slate-200 bg-white px-5 py-12 text-center shadow-sm">
-                    <h2 class="text-lg font-bold text-brand-950">No packages available right now</h2>
+                <section class="rounded-2xl border border-slate-200 bg-white px-5 py-10 text-center shadow-sm">
+                    <h2 class="text-base font-bold text-brand-950 sm:text-lg">No packages available right now</h2>
                     <p class="mt-2 text-sm text-slate-600">Please check again later or contact your local service provider.</p>
                 </section>
             @else
                 <section aria-labelledby="packages-heading">
-                    <div class="mb-5">
-                        <h2 class="text-xl font-bold text-brand-950" id="packages-heading">Choose your package</h2>
-                        <p class="mt-1 text-sm text-slate-600">Select a plan to continue to secure M-Pesa payment.</p>
+                    <div class="mb-3 flex items-baseline justify-between gap-2 sm:mb-4">
+                        <h2 class="text-base font-bold text-brand-950 sm:text-lg" id="packages-heading">Choose a package</h2>
+                        <p class="text-[11px] text-slate-500 sm:text-xs">Tap any plan to pay</p>
                     </div>
-                    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                    <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4">
                         @foreach($packages as $package)
-                            <article class="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-brand-700 hover:shadow-md sm:p-6">
+                            <article class="flex flex-col rounded-2xl border border-slate-200 bg-white p-3 shadow-sm transition hover:border-brand-700 hover:shadow-md sm:p-5">
                                 <div class="flex-1">
-                                    <p class="text-xs font-bold uppercase tracking-wider text-brand-700">{{ $package->location->name }}</p>
-                                    <h3 class="mt-2 text-lg font-bold text-brand-950">{{ $package->name }}</h3>
-                                    @if($package->description)
-                                        <p class="mt-2 text-sm leading-6 text-slate-600">{{ $package->description }}</p>
-                                    @endif
-                                    <p class="mt-5 text-3xl font-bold tracking-tight text-brand-950">
-                                        <span class="mr-1 text-sm font-semibold text-slate-500">KSh</span>{{ number_format($package->price, 0) }}
+                                    <p class="truncate text-[10px] font-bold uppercase tracking-wider text-brand-700 sm:text-xs">{{ $package->location->name }}</p>
+                                    <h3 class="mt-1 text-sm font-bold leading-snug text-brand-950 sm:text-base">{{ $package->name }}</h3>
+                                    <p class="mt-2 text-2xl font-bold tracking-tight text-brand-950 sm:mt-3 sm:text-3xl">
+                                        <span class="mr-0.5 text-[11px] font-semibold text-slate-500 sm:text-xs">KSh</span>{{ number_format($package->price, 0) }}
                                     </p>
-                                    <dl class="mt-5 grid gap-3 border-t border-slate-100 pt-4 text-sm">
-                                        <div class="flex items-center justify-between gap-4">
-                                            <dt class="text-slate-500">Validity</dt>
-                                            <dd class="font-semibold text-slate-800">{{ $package->validity_minutes }} minutes</dd>
+                                    <dl class="mt-2.5 space-y-1 border-t border-slate-100 pt-2 text-[11px] sm:mt-3 sm:space-y-1.5 sm:pt-3 sm:text-xs">
+                                        <div class="flex items-center justify-between gap-1">
+                                            <dt class="text-slate-500">Time</dt>
+                                            <dd class="font-semibold text-slate-800">{{ $package->validity_minutes }} min</dd>
                                         </div>
-                                        <div class="flex items-center justify-between gap-4">
-                                            <dt class="text-slate-500">Download</dt>
-                                            <dd class="font-semibold text-slate-800">{{ $package->download_speed }} Mbps</dd>
-                                        </div>
-                                        <div class="flex items-center justify-between gap-4">
-                                            <dt class="text-slate-500">Upload</dt>
-                                            <dd class="font-semibold text-slate-800">{{ $package->upload_speed }} Mbps</dd>
+                                        <div class="flex items-center justify-between gap-1">
+                                            <dt class="text-slate-500">Speed</dt>
+                                            <dd class="font-semibold text-slate-800">{{ $package->download_speed }}/{{ $package->upload_speed }} Mbps</dd>
                                         </div>
                                     </dl>
                                 </div>
-                                <button class="button-primary mt-6 w-full" type="button" onclick="selectPackage({{ $package->id }}, @js($package->name), @js(number_format($package->price, 2)))">
-                                    Select package
+                                <button
+                                    class="button-primary mt-3 min-h-10 w-full px-3 py-2 text-xs sm:mt-4 sm:min-h-11 sm:text-sm"
+                                    type="button"
+                                    onclick="selectPackage({{ $package->id }}, @js($package->name), @js(number_format($package->price, 0)))"
+                                >
+                                    Buy now
                                 </button>
                             </article>
                         @endforeach
                     </div>
                 </section>
             @endif
-
-            <section class="hidden mx-auto w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-5 shadow-lg shadow-brand-950/5 sm:p-7" id="paymentPanel" aria-labelledby="payment-heading">
-                <p class="text-xs font-bold uppercase tracking-[0.18em] text-brand-700">Secure checkout</p>
-                <h2 class="mt-2 text-xl font-bold text-brand-950" id="payment-heading">Complete your purchase</h2>
-                <p class="mt-2 text-sm text-slate-600" id="selectedPackage"></p>
-
-                <form class="mt-6 flex flex-col gap-4" id="paymentForm">
-                    <div>
-                        <label class="form-label" for="phone">M-Pesa phone number</label>
-                        <input class="form-control" type="tel" id="phone" name="phone_number" placeholder="0712 345 678" autocomplete="tel" inputmode="tel" required maxlength="13">
-                        <p class="form-hint">Enter the phone number that should receive the M-Pesa payment prompt.</p>
-                    </div>
-                    <input type="hidden" id="packageId" name="package_id">
-                    <input type="hidden" id="deviceMac" name="device_mac" value="{{ $deviceMac ?? '' }}">
-                    <button class="button-primary w-full" type="submit" id="payButton">Pay with M-Pesa</button>
-                </form>
-
-                <div class="hidden mt-4 rounded-xl border px-4 py-3 text-sm leading-6" id="paymentMessage" role="status" aria-live="polite"></div>
-            </section>
-
-            <section class="mx-auto w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7" aria-labelledby="reconnect-heading">
-                <p class="text-xs font-bold uppercase tracking-[0.18em] text-brand-700">Already paid?</p>
-                <h2 class="mt-2 text-lg font-bold text-brand-950" id="reconnect-heading">Reconnect your device</h2>
-                <p class="mt-1 text-sm text-slate-600">Enter the M-Pesa phone number or receipt code from your active package to get back online without paying again.</p>
-
-                <form class="mt-4 flex flex-col gap-3 sm:flex-row" id="reconnectForm">
-                    <input class="form-control flex-1" type="text" id="reconnectIdentifier" name="identifier" placeholder="0712 345 678 or ULN5G7T9YG" required maxlength="50">
-                    <button class="button-secondary shrink-0" type="submit" id="reconnectButton">Reconnect</button>
-                </form>
-
-                <div class="hidden mt-4 rounded-xl border px-4 py-3 text-sm leading-6" id="reconnectMessage" role="status" aria-live="polite"></div>
-            </section>
         </div>
     </main>
 
-    <footer class="border-t border-slate-200 bg-white px-4 py-6 text-center text-xs text-slate-500">
+    {{-- Instant Checkout Modal (no scrolling needed) --}}
+    <div
+        class="hidden fixed inset-0 z-50 flex items-center justify-center bg-brand-950/60 p-4 backdrop-blur-[2px]"
+        id="paymentModal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="payment-heading"
+    >
+        <section class="relative w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6">
+            <button
+                class="absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                type="button"
+                aria-label="Close payment modal"
+                onclick="closePaymentModal()"
+            >
+                <span aria-hidden="true" class="text-xl leading-none">&times;</span>
+            </button>
+
+            <p class="text-[11px] font-bold uppercase tracking-[0.18em] text-brand-700">M-Pesa checkout</p>
+            <h2 class="mt-1 text-lg font-bold text-brand-950" id="payment-heading">Complete payment</h2>
+            <p class="mt-1 text-sm font-semibold text-slate-700" id="selectedPackage"></p>
+
+            <form class="mt-4 flex flex-col gap-3" id="paymentForm">
+                <div>
+                    <label class="form-label mb-1 text-xs sm:text-sm" for="phone">M-Pesa phone number</label>
+                    <input
+                        class="form-control min-h-12 text-base"
+                        type="tel"
+                        id="phone"
+                        name="phone_number"
+                        placeholder="0712 345 678"
+                        autocomplete="tel"
+                        inputmode="tel"
+                        required
+                        maxlength="13"
+                    >
+                </div>
+                <input type="hidden" id="packageId" name="package_id">
+                <input type="hidden" id="deviceMac" name="device_mac" value="{{ $deviceMac ?? '' }}">
+                <button class="button-primary w-full" type="submit" id="payButton">Pay with M-Pesa</button>
+            </form>
+
+            <div class="hidden mt-3 rounded-xl border px-3.5 py-2.5 text-sm leading-6" id="paymentMessage" role="status" aria-live="polite"></div>
+        </section>
+    </div>
+
+    <footer class="border-t border-slate-200 bg-white px-4 py-4 text-center text-xs text-slate-500">
         SwordTech · Infrastructure Solutions Experts · Kenya
     </footer>
 
@@ -113,27 +148,48 @@
 
         const messageStyles = {
             pending: 'border-brand-100 bg-brand-50 text-brand-900',
-            success: 'border-brand-100 bg-brand-50 text-brand-900',
+            success: 'border-emerald-200 bg-emerald-50 text-emerald-900',
             error: 'border-red-200 bg-red-50 text-red-800'
         };
 
+        const bannerStyles = {
+            pending: 'border-white/25 bg-white/10 text-white',
+            success: 'border-emerald-300/60 bg-emerald-500/20 text-emerald-50',
+            error: 'border-amber-300/60 bg-amber-500/20 text-amber-50'
+        };
+
         function showPaymentMessage(message, status) {
-            message.className = 'mt-4 rounded-xl border px-4 py-3 text-sm leading-6 ' + messageStyles[status];
+            message.className = 'mt-3 rounded-xl border px-3.5 py-2.5 text-sm leading-6 ' + messageStyles[status];
+        }
+
+        function showReconnectMessage(message, status) {
+            message.className = 'mt-3 rounded-xl border px-3 py-2 text-xs leading-5 sm:text-sm ' + bannerStyles[status];
         }
 
         function selectPackage(id, name, price) {
             document.getElementById('packageId').value = id;
             document.getElementById('selectedPackage').textContent = name + ' — KSh ' + price;
 
-            const paymentPanel = document.getElementById('paymentPanel');
-            paymentPanel.classList.remove('hidden');
-
             const message = document.getElementById('paymentMessage');
-            message.className = 'hidden mt-4 rounded-xl border px-4 py-3 text-sm leading-6';
+            message.className = 'hidden mt-3 rounded-xl border px-3.5 py-2.5 text-sm leading-6';
 
-            paymentPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            document.getElementById('phone').focus({ preventScroll: true });
+            const modal = document.getElementById('paymentModal');
+            modal.classList.remove('hidden');
+
+            setTimeout(function () {
+                document.getElementById('phone').focus();
+            }, 50);
         }
+
+        function closePaymentModal() {
+            document.getElementById('paymentModal').classList.add('hidden');
+        }
+
+        document.getElementById('paymentModal').addEventListener('click', function (event) {
+            if (event.target === this) {
+                closePaymentModal();
+            }
+        });
 
         function submitHotspotLogin(session, hotspotLoginUrl, redirectAfterLoginUrl) {
             const form = document.createElement('form');
@@ -143,9 +199,8 @@
             const fields = {
                 username: session.username,
                 password: session.password,
+                dst: redirectAfterLoginUrl || 'https://www.google.com',
             };
-
-            fields.dst = redirectAfterLoginUrl || 'https://www.google.com';
 
             Object.entries(fields).forEach(([key, value]) => {
                 const input = document.createElement('input');
@@ -165,11 +220,7 @@
             try {
                 const response = await fetch(
                     '/payments/status/' + encodeURIComponent(reference),
-                    {
-                        headers: {
-                            'Accept': 'application/json'
-                        }
-                    }
+                    { headers: { 'Accept': 'application/json' } }
                 );
 
                 if (!response.ok) {
@@ -212,7 +263,7 @@
 
                         submitHotspotLogin(result.wifi_session, hotspotLoginUrl, redirectAfterLoginUrl);
                     } else {
-                        message.textContent = 'Payment confirmed and your Wi-Fi access is active! Open the Wi-Fi sign-in popup or use "Reconnect" below if prompted.';
+                        message.textContent = 'Payment confirmed and your Wi-Fi access is active! Open the Wi-Fi sign-in popup or use Reconnect at the top.';
                     }
 
                     return;
@@ -243,9 +294,9 @@
             const message = document.getElementById('paymentMessage');
 
             button.disabled = true;
-            button.textContent = 'Processing...';
+            button.textContent = 'Sending STK Push...';
             showPaymentMessage(message, 'pending');
-            message.textContent = 'Sending payment request...';
+            message.textContent = 'Sending payment request to your phone...';
 
             try {
                 const response = await fetch('{{ route("payments.stk-push") }}', {
@@ -294,7 +345,7 @@
 
             button.disabled = true;
             button.textContent = 'Checking...';
-            showPaymentMessage(message, 'pending');
+            showReconnectMessage(message, 'pending');
             message.textContent = 'Looking up your active Wi-Fi session...';
 
             try {
@@ -314,43 +365,26 @@
                 const result = await response.json();
 
                 if (!response.ok || !result.wifi_session) {
-                    throw new Error(result.message || 'No active session found.');
+                    message.textContent = (result.message || 'No active session found.') + ' Please choose a package below.';
+                    showReconnectMessage(message, 'error');
+                    document.getElementById('packages-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    return;
                 }
 
                 message.textContent = result.message;
-                showPaymentMessage(message, 'success');
+                showReconnectMessage(message, 'success');
 
                 const hotspotLoginUrl = @js($hotspotLoginUrl);
                 const redirectAfterLoginUrl = @js($redirectAfterLoginUrl);
 
                 if (hotspotLoginUrl) {
-                    const form = document.createElement('form');
-                    form.method = 'POST';
-                    form.action = hotspotLoginUrl;
-
-                    const fields = {
-                        username: result.wifi_session.username,
-                        password: result.wifi_session.password,
-                    };
-
-                    fields.dst = redirectAfterLoginUrl || 'https://www.google.com';
-
-                    Object.entries(fields).forEach(([key, value]) => {
-                        const input = document.createElement('input');
-                        input.type = 'hidden';
-                        input.name = key;
-                        input.value = value;
-                        form.appendChild(input);
-                    });
-
-                    document.body.appendChild(form);
-                    form.submit();
+                    submitHotspotLogin(result.wifi_session, hotspotLoginUrl, redirectAfterLoginUrl);
                 } else {
-                    message.textContent = 'Active session found! Please connect from the Wi-Fi captive portal popup to complete login automatically.';
+                    message.textContent = 'Active session found! Connect from the Wi-Fi sign-in popup to finish logging in.';
                 }
             } catch (error) {
                 message.textContent = error.message;
-                showPaymentMessage(message, 'error');
+                showReconnectMessage(message, 'error');
             } finally {
                 button.disabled = false;
                 button.textContent = 'Reconnect';
