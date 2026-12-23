@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\RouterController;
 use App\Http\Controllers\Auth\AdminLoginController;
 use App\Http\Controllers\CustomerPortalController;
 use App\Http\Controllers\Mikrotik\HotspotLoginController;
+use App\Http\Controllers\Mikrotik\MikrotikPullController;
 use App\Http\Controllers\MpesaCallbackController;
 use App\Http\Controllers\PaymentController;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -58,6 +59,24 @@ Route::post(
 )->middleware('throttle:30,1')
     ->name('mikrotik.hotspot.login');
 
+Route::get(
+    '/mikrotik/bootstrap/{token}',
+    [MikrotikPullController::class, 'bootstrap']
+)->middleware('throttle:30,1')
+    ->name('mikrotik.bootstrap');
+
+Route::post(
+    '/mikrotik/onboard/{token}',
+    [MikrotikPullController::class, 'onboard']
+)->middleware('throttle:30,1')
+    ->name('mikrotik.onboard');
+
+Route::get(
+    '/mikrotik/sync/{token}',
+    [MikrotikPullController::class, 'sync']
+)->middleware('throttle:120,1')
+    ->name('mikrotik.sync');
+
 // Admin logout
 Route::post('/logout', [AdminLoginController::class, 'destroy'])
     ->middleware('auth')
@@ -74,13 +93,27 @@ Route::prefix('admin')
         Route::resource('locations', LocationController::class)
             ->except(['show']);
 
-        Route::resource('routers', RouterController::class)
-            ->except(['show']);
+        Route::post('/routers/quick-onboard', [
+            RouterController::class,
+            'quickOnboard',
+        ])->name('routers.quick-onboard');
+
+        Route::resource('routers', RouterController::class);
 
         Route::post('/routers/{router}/test-connection', [
             RouterController::class,
             'testConnection',
         ])->name('routers.test-connection');
+
+        Route::post('/routers/{router}/provision', [
+            RouterController::class,
+            'provision',
+        ])->name('routers.provision');
+
+        Route::post('/routers/{router}/regenerate-secret', [
+            RouterController::class,
+            'regenerateSecret',
+        ])->name('routers.regenerate-secret');
 
         Route::resource('packages', PackageController::class)
             ->except(['show']);

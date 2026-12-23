@@ -112,18 +112,30 @@ class PaymentController extends Controller
 
     public function status(string $publicId): JsonResponse
     {
-        $payment = Payment::where('public_id', $publicId)->firstOrFail();
+        $payment = Payment::with('wifiSession')
+            ->where('public_id', $publicId)
+            ->firstOrFail();
 
         $messages = [
             'pending' => 'Waiting for M-Pesa confirmation.',
-            'paid' => 'Payment successful. Thank you!',
+            'paid' => 'Payment successful. Connecting your device...',
             'failed' => 'Payment was unsuccessful. Please try again.',
         ];
 
-        return response()->json([
+        $payload = [
             'status' => $payment->status,
             'message' => $messages[$payment->status] ?? 'Payment status unavailable.',
             'paid_at' => $payment->paid_at?->toISOString(),
-        ]);
+        ];
+
+        if ($payment->status === 'paid' && $payment->wifiSession) {
+            $payload['wifi_session'] = [
+                'status' => $payment->wifiSession->status,
+                'username' => $payment->wifiSession->hotspot_username,
+                'password' => $payment->wifiSession->hotspot_password,
+            ];
+        }
+
+        return response()->json($payload);
     }
 }

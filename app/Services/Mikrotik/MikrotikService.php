@@ -10,9 +10,9 @@ use RuntimeException;
 
 class MikrotikService
 {
-    public function connect(Router $router): Client
+    public function connect(Router $router, bool $allowInactive = false): Client
     {
-        if (! $router->is_active) {
+        if (! $allowInactive && ! $router->is_active) {
             throw new RuntimeException('Router is inactive.');
         }
 
@@ -23,6 +23,9 @@ class MikrotikService
             'port' => $router->api_port,
             'ssl' => $router->use_ssl,
             'timeout' => 5,
+            'socket_timeout' => 5,
+            'attempts' => 1,
+            'delay' => 0,
         ]);
     }
 
@@ -36,13 +39,64 @@ class MikrotikService
     }
 
     /**
+     * List HotSpot servers configured on the router.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getHotspotServers(Router $router): array
+    {
+        $client = $this->connect($router, true);
+
+        return $client->query(new Query('/ip/hotspot/print'))->read();
+    }
+
+    /**
+     * List walled-garden entries configured on the router.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getWalledGardenEntries(Router $router): array
+    {
+        $client = $this->connect($router, true);
+
+        return $client->query(new Query('/ip/hotspot/walled-garden/print'))->read();
+    }
+
+    /**
+     * Ensure the given host is allowed in the HotSpot walled garden.
+     */
+    public function ensureWalledGardenHost(Router $router, string $host): bool
+    {
+        $client = $this->connect($router, true);
+
+        $search = new Query('/ip/hotspot/walled-garden/print');
+        $search->where('dst-host', $host);
+
+        $existing = $client->query($search)->read();
+
+        if (! empty($existing)) {
+            return false;
+        }
+
+        $add = new Query('/ip/hotspot/walled-garden/add');
+        $add->equal('dst-host', $host);
+        $add->equal('action', 'allow');
+        $add->equal('comment', 'MyWiFi Portal');
+
+        $client->query($add)->read();
+
+        return true;
+    }
+
+    /**
      * Create or update a HotSpot profile for a package.
      */
     public function ensurePackageProfile(
         Router $router,
-        Package $package
+        Package $package,
+        ?string $onLoginScript = null
     ): string {
-        $client = $this->connect($router);
+        $client = $this->connect($router, true);
 
         $profileName = 'mywifi-package-'.$package->id;
 
@@ -69,6 +123,10 @@ class MikrotikService
             $update->equal('rate-limit', $rateLimit);
             $update->equal('shared-users', '1');
 
+            if ($onLoginScript !== null) {
+                $update->equal('on-login', $onLoginScript);
+            }
+
             $client->query($update)->read();
 
             return $profileName;
@@ -78,6 +136,10 @@ class MikrotikService
         $create->equal('name', $profileName);
         $create->equal('rate-limit', $rateLimit);
         $create->equal('shared-users', '1');
+
+        if ($onLoginScript !== null) {
+            $create->equal('on-login', $onLoginScript);
+        }
 
         $client->query($create)->read();
 

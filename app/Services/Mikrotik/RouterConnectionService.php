@@ -3,24 +3,29 @@
 namespace App\Services\Mikrotik;
 
 use App\Models\Router;
-use Illuminate\Http\RedirectResponse;
-use RouterOS\Client;
 
 class RouterConnectionService
 {
+    public function __construct(
+        private MikrotikService $mikrotik
+    ) {}
+
+    /**
+     * Test RouterOS API connectivity over VPN/API and inspect existing HotSpot configuration (read-only).
+     *
+     * @return array{
+     *     identity: string,
+     *     model: string,
+     *     version: string,
+     *     architecture: string,
+     *     hotspot_servers: array<int, array{name: string, interface: string, profile: string, disabled: bool}>,
+     *     hotspot_user_profiles: array<int, array{name: string, rate_limit: string, shared_users: string}>,
+     *     walled_garden_configured: bool
+     * }
+     */
     public function test(Router $router): array
     {
-        $client = new Client([
-            'host' => $router->host,
-            'user' => $router->username,
-            'pass' => $router->password,
-            'port' => $router->api_port,
-            'ssl' => $router->use_ssl,
-            'timeout' => 5,
-            'socket_timeout' => 5,
-            'attempts' => 1,
-            'delay' => 0,
-        ]);
+        $client = $this->mikrotik->connect($router, true);
 
         $identity = $client
             ->query('/system/identity/print')
@@ -30,44 +35,60 @@ class RouterConnectionService
             ->query('/system/resource/print')
             ->read();
 
-        $identity = $identity[0] ?? [];
-        $resource = $resource[0] ?? [];
+        $hotspotServersRaw = $client
+            ->query('/ip/hotspot/print')
+            ->read();
+
+        $userProfilesRaw = $client
+            ->query('/ip/hotspot/user/profile/print')
+            ->read();
+
+        $walledGardenRaw = $client
+            ->query('/ip/hotspot/walled-garden/print')
+            ->read();
+
+        $identityRow = $identity[0] ?? [];
+        $resourceRow = $resource[0] ?? [];
+
+        $appHost = parse_url((string) config('app.url'), PHP_URL_HOST) ?: '';
+
+        $walledGardenConfigured = false;
+        if ($appHost !== '') {
+            foreach ($walledGardenRaw as $entry) {
+                if (($entry['dst-host'] ?? '') === $appHost && ($entry['disabled'] ?? 'false') !== 'true') {
+                    $walledGardenConfigured = true;
+                    break;
+                }
+            }
+        }
+
+        $hotspotServers = [];
+        foreach ($hotspotServersRaw as $server) {
+            $hotspotServers[] = [
+                'name' => (string) ($server['name'] ?? 'unknown'),
+                'interface' => (string) ($server['interface'] ?? 'unknown'),
+                'profile' => (string) ($server['profile'] ?? 'default'),
+                'disabled' => ($server['disabled'] ?? 'false') === 'true',
+            ];
+        }
+
+        $hotspotUserProfiles = [];
+        foreach ($userProfilesRaw as $profile) {
+            $hotspotUserProfiles[] = [
+                'name' => (string) ($profile['name'] ?? 'unknown'),
+                'rate_limit' => (string) ($profile['rate-limit'] ?? 'unlimited'),
+                'shared_users' => (string) ($profile['shared-users'] ?? '1'),
+            ];
+        }
 
         return [
-            'identity' => $identity['name'] ?? 'Unknown',
-            'model' => $resource['board-name'] ?? 'Unknown',
-            'version' => $resource['version'] ?? 'Unknown',
-            'architecture' => $resource['architecture-name'] ?? 'Unknown',
+            'identity' => (string) ($identityRow['name'] ?? 'Unknown'),
+            'model' => (string) ($resourceRow['board-name'] ?? 'Unknown'),
+            'version' => (string) ($resourceRow['version'] ?? 'Unknown'),
+            'architecture' => (string) ($resourceRow['architecture-name'] ?? 'Unknown'),
+            'hotspot_servers' => $hotspotServers,
+            'hotspot_user_profiles' => $hotspotUserProfiles,
+            'walled_garden_configured' => $walledGardenConfigured,
         ];
-    }
-
-    public function testConnection(
-        Router $router,
-        RouterConnectionService $connectionService
-    ): RedirectResponse {
-        try {
-            $result = $connectionService->test($router);
-
-            $router->update([
-                'identity' => $result['identity'],
-                'model' => $result['model'],
-                'last_connected_at' => now(),
-                'last_connection_error' => null,
-            ]);
-
-            return redirect()
-                ->route('admin.routers.index')
-                ->with('success', "Connected successfully to {$result['identity']} (RouterOS {$result['version']}).");
-        } catch (\Throwable $exception) {
-            report($exception);
-
-            $router->update([
-                'last_connection_error' => 'Connection failed. Check router reachability and API credentials.',
-            ]);
-
-            return redirect()
-                ->route('admin.routers.index')
-                ->with('error', 'Router connection failed. Check the router IP, API port, firewall and credentials.');
-        }
     }
 }

@@ -3,15 +3,19 @@
 namespace App\Http\Controllers;
 
 use App\Models\Payment;
+use App\Services\Mikrotik\WifiAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class MpesaCallbackController extends Controller
 {
-    public function handle(Request $request): JsonResponse
-    {
+    public function handle(
+        Request $request,
+        WifiAccessService $wifiAccess
+    ): JsonResponse {
         $callback = $request->input('Body.stkCallback');
 
         if (! is_array($callback)) {
@@ -38,11 +42,14 @@ class MpesaCallbackController extends Controller
             }
         }
 
+        $paidPayment = null;
+
         DB::transaction(function () use (
             $checkoutId,
             $resultCode,
             $description,
-            $metadata
+            $metadata,
+            &$paidPayment
         ) {
             $payment = Payment::where('checkout_request_id', $checkoutId)
                 ->lockForUpdate()
@@ -102,7 +109,21 @@ class MpesaCallbackController extends Controller
             $payment->mpesa_receipt_number = $receipt;
             $payment->paid_at = now();
             $payment->save();
+
+            $paidPayment = $payment;
         });
+
+        if ($paidPayment) {
+            try {
+                $session = $wifiAccess->provision($paidPayment);
+                $wifiAccess->authorize($session);
+            } catch (Throwable $exception) {
+                Log::error('Wi-Fi session provisioning failed after M-Pesa payment.', [
+                    'payment_id' => $paidPayment->id,
+                    'error' => $exception->getMessage(),
+                ]);
+            }
+        }
 
         return response()->json([
             'ResultCode' => 0,

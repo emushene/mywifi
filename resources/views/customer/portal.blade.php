@@ -82,6 +82,7 @@
                         <p class="form-hint">Enter the phone number that should receive the M-Pesa payment prompt.</p>
                     </div>
                     <input type="hidden" id="packageId" name="package_id">
+                    <input type="hidden" id="deviceMac" name="device_mac" value="{{ $deviceMac ?? '' }}">
                     <button class="button-primary w-full" type="submit" id="payButton">Pay with M-Pesa</button>
                 </form>
 
@@ -145,6 +146,36 @@
                     showPaymentMessage(message, 'success');
                     clearInterval(paymentPolling);
                     paymentPolling = null;
+
+                    const hotspotLoginUrl = @js($hotspotLoginUrl);
+                    const redirectAfterLoginUrl = @js($redirectAfterLoginUrl);
+
+                    if (result.wifi_session && hotspotLoginUrl) {
+                        const form = document.createElement('form');
+                        form.method = 'POST';
+                        form.action = hotspotLoginUrl;
+
+                        const fields = {
+                            username: result.wifi_session.username,
+                            password: result.wifi_session.password,
+                        };
+
+                        if (redirectAfterLoginUrl) {
+                            fields.dst = redirectAfterLoginUrl;
+                        }
+
+                        Object.entries(fields).forEach(([key, value]) => {
+                            const input = document.createElement('input');
+                            input.type = 'hidden';
+                            input.name = key;
+                            input.value = value;
+                            form.appendChild(input);
+                        });
+
+                        document.body.appendChild(form);
+                        form.submit();
+                    }
+
                     return;
                 }
 
@@ -187,7 +218,8 @@
                     },
                     body: JSON.stringify({
                         package_id: document.getElementById('packageId').value,
-                        phone_number: document.getElementById('phone').value
+                        phone_number: document.getElementById('phone').value,
+                        device_mac: document.getElementById('deviceMac').value || null
                     })
                 });
 

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Mikrotik;
 
 use App\Http\Controllers\Controller;
+use App\Models\Router;
 use App\Models\WifiSession;
 use App\Services\Mikrotik\WifiAccessService;
 use Illuminate\Http\JsonResponse;
@@ -18,19 +19,27 @@ class HotspotLoginController extends Controller
         Request $request,
         WifiAccessService $wifiAccess
     ): JsonResponse {
-        $expectedSecret = (string) config(
-            'services.mikrotik.webhook_secret'
-        );
-
         $providedSecret = (string) $request->header(
             'X-Router-Secret'
         );
 
-        if (
-            $expectedSecret === ''
-            || $providedSecret === ''
-            || ! hash_equals($expectedSecret, $providedSecret)
-        ) {
+        $routerId = (int) $request->input('router_id', 0);
+        $router = $routerId > 0 ? Router::find($routerId) : null;
+
+        $routerSecret = (string) ($router?->webhook_secret ?? '');
+        $globalSecret = (string) config(
+            'services.mikrotik.webhook_secret'
+        );
+
+        $validRouterSecret = $routerSecret !== ''
+            && $providedSecret !== ''
+            && hash_equals($routerSecret, $providedSecret);
+
+        $validGlobalSecret = $globalSecret !== ''
+            && $providedSecret !== ''
+            && hash_equals($globalSecret, $providedSecret);
+
+        if (! $validRouterSecret && ! $validGlobalSecret) {
             return response()->json([
                 'message' => 'Unauthorised router notification.',
             ], 401);

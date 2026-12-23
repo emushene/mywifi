@@ -53,5 +53,13 @@ return [
     'mikrotik' => [
         'webhook_secret' => env('MIKROTIK_WEBHOOK_SECRET'),
     ],
+    'wireguard' => [
+        'interface' => env('WIREGUARD_INTERFACE', 'wg-devices'),
+        'server_public_key' => env('WIREGUARD_SERVER_PUBLIC_KEY'),
+        'server_endpoint' => env('WIREGUARD_SERVER_ENDPOINT'),
+        'server_tunnel_ip' => env('WIREGUARD_SERVER_TUNNEL_IP', '10.99.0.1'),
+        'tunnel_subnet' => env('WIREGUARD_TUNNEL_SUBNET', '10.99.0.0/24'),
+        'listen_port' => (int) env('WIREGUARD_LISTEN_PORT', 51820),
+    ],
 
 ];

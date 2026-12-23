@@ -126,6 +126,10 @@ class WifiAccessService
             );
         }
 
+        if ($router->isPullMode()) {
+            return $session;
+        }
+
         try {
             $routerUser = $this->mikrotik->createHotspotUser(
                 $router,
@@ -186,22 +190,30 @@ class WifiAccessService
             );
         }
 
+        if ($router->isPullMode()) {
+            return $session;
+        }
+
         if (! $package->is_active || $package->validity_minutes <= 0) {
             throw new RuntimeException(
                 'The Wi-Fi package is inactive or has invalid validity.'
             );
         }
 
-        // Verify that this account is genuinely connected to the router.
-        $activeSession = $this->mikrotik->getActiveHotspotSession(
-            $router,
-            $session->hotspot_username
-        );
+        $activeSession = null;
 
-        if (! $activeSession) {
-            throw new RuntimeException(
-                'The customer is not connected to the HotSpot.'
+        if (! $router->isPullMode()) {
+            // Verify that this account is genuinely connected to the router.
+            $activeSession = $this->mikrotik->getActiveHotspotSession(
+                $router,
+                $session->hotspot_username
             );
+
+            if (! $activeSession) {
+                throw new RuntimeException(
+                    'The customer is not connected to the HotSpot.'
+                );
+            }
         }
 
         $startedAt = now();
@@ -250,6 +262,17 @@ class WifiAccessService
                     throw new RuntimeException(
                         'Router is unavailable for this session.'
                     );
+                }
+
+                if ($router->isPullMode()) {
+                    $session->update([
+                        'status' => 'expiring',
+                        'last_error' => null,
+                    ]);
+
+                    $expired++;
+
+                    continue;
                 }
 
                 $this->mikrotik->disconnectHotspotUser(
