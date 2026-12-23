@@ -3,7 +3,9 @@
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\LocationController;
 use App\Http\Controllers\Admin\PackageController;
+use App\Http\Controllers\Admin\PaymentController as AdminPaymentController;
 use App\Http\Controllers\Admin\RouterController;
+use App\Http\Controllers\Admin\SessionController as AdminSessionController;
 use App\Http\Controllers\Auth\AdminLoginController;
 use App\Http\Controllers\CustomerPortalController;
 use App\Http\Controllers\Mikrotik\HotspotLoginController;
@@ -115,6 +117,20 @@ Route::prefix('admin')
             'regenerateSecret',
         ])->name('routers.regenerate-secret');
 
+        Route::get('/routers/{router}/portal-html', [
+            RouterController::class,
+            'downloadPortalHtml',
+        ])->name('routers.portal-html');
+
         Route::resource('packages', PackageController::class)
             ->except(['show']);
+
+        Route::get('/payments', [AdminPaymentController::class, 'index'])
+            ->name('payments.index');
+
+        Route::get('/sessions', [AdminSessionController::class, 'index'])
+            ->name('sessions.index');
+
+        Route::post('/sessions/{session}/disconnect', [AdminSessionController::class, 'disconnect'])
+            ->name('sessions.disconnect');
     });

@@ -103,6 +103,7 @@ class MikrotikService
         // RouterOS rate-limit format: upload/download.
         $rateLimit = $package->upload_speed.'M/'
             .$package->download_speed.'M';
+        $sessionTimeout = $this->formatRouterOsDuration($package->validity_minutes);
 
         $search = new Query('/ip/hotspot/user/profile/print');
         $search->where('name', $profileName);
@@ -122,6 +123,7 @@ class MikrotikService
             $update->equal('.id', $profileId);
             $update->equal('rate-limit', $rateLimit);
             $update->equal('shared-users', '1');
+            $update->equal('session-timeout', $sessionTimeout);
 
             if ($onLoginScript !== null) {
                 $update->equal('on-login', $onLoginScript);
@@ -136,6 +138,7 @@ class MikrotikService
         $create->equal('name', $profileName);
         $create->equal('rate-limit', $rateLimit);
         $create->equal('shared-users', '1');
+        $create->equal('session-timeout', $sessionTimeout);
 
         if ($onLoginScript !== null) {
             $create->equal('on-login', $onLoginScript);
@@ -144,6 +147,23 @@ class MikrotikService
         $client->query($create)->read();
 
         return $profileName;
+    }
+
+    /**
+     * Format minutes into a RouterOS duration string (e.g. 90m, 1d00:00:00).
+     */
+    public function formatRouterOsDuration(int $minutes): string
+    {
+        $totalMinutes = max(1, $minutes);
+        $days = intdiv($totalMinutes, 1440);
+        $hours = intdiv($totalMinutes % 1440, 60);
+        $mins = $totalMinutes % 60;
+
+        if ($days > 0) {
+            return sprintf('%dd%02d:%02d:00', $days, $hours, $mins);
+        }
+
+        return sprintf('%02d:%02d:00', $hours, $mins);
     }
 
     /**
@@ -173,6 +193,7 @@ class MikrotikService
         $query->equal('name', $username);
         $query->equal('password', $password);
         $query->equal('profile', $profile);
+        $query->equal('limit-uptime', $this->formatRouterOsDuration($package->validity_minutes));
         $query->equal('disabled', 'no');
 
         $client->query($query)->read();

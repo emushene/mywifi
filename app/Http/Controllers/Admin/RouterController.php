@@ -9,8 +9,10 @@ use App\Models\Router;
 use App\Models\RouterOnboardingToken;
 use App\Services\Mikrotik\RouterConnectionService;
 use App\Services\Mikrotik\RouterOnboardingService;
+use App\Services\Mikrotik\RouterProvisioningService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Throwable;
@@ -93,8 +95,11 @@ class RouterController extends Controller
             ->with('success', 'Router saved. Follow the onboarding steps below to connect and provision it.');
     }
 
-    public function show(Router $router, RouterOnboardingService $onboarding): View
-    {
+    public function show(
+        Router $router,
+        RouterOnboardingService $onboarding,
+        RouterProvisioningService $provisioning
+    ): View {
         $router->load([
             'location',
             'wifiSessions' => fn ($query) => $query->latest()->limit(10),
@@ -106,6 +111,7 @@ class RouterController extends Controller
             ->get();
 
         $setupScript = $onboarding->generateSetupScript($router);
+        $networkConfigScript = $provisioning->generateNetworkConfigScript($router);
         $onLoginScript = $onboarding->buildOnLoginScript($router);
         $appHost = $onboarding->appHost();
 
@@ -113,9 +119,22 @@ class RouterController extends Controller
             'router',
             'packages',
             'setupScript',
+            'networkConfigScript',
             'onLoginScript',
             'appHost'
         ));
+    }
+
+    public function downloadPortalHtml(
+        Router $router,
+        RouterProvisioningService $provisioning
+    ): Response {
+        $html = $provisioning->generateCaptivePortalHtml($router);
+
+        return response($html, 200, [
+            'Content-Type' => 'text/html; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="login.html"',
+        ]);
     }
 
     public function edit(Router $router): View

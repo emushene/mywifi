@@ -14,17 +14,17 @@
         <article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <p class="text-sm font-semibold text-slate-600">Routers</p>
             <p class="mt-4 text-3xl font-bold tracking-tight text-brand-950">{{ $stats['routers'] }}</p>
-            <p class="mt-1 text-sm text-slate-500">{{ $stats['active_routers'] }} active devices</p>
+            <p class="mt-1 text-sm text-slate-500">{{ $stats['online_routers'] }} online · {{ $stats['active_routers'] }} active</p>
         </article>
         <article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p class="text-sm font-semibold text-slate-600">Wi-Fi packages</p>
-            <p class="mt-4 text-3xl font-bold tracking-tight text-brand-950">{{ $stats['packages'] }}</p>
-            <p class="mt-1 text-sm text-slate-500">{{ $stats['active_packages'] }} available packages</p>
+            <p class="text-sm font-semibold text-slate-600">Revenue today</p>
+            <p class="mt-4 text-3xl font-bold tracking-tight text-brand-950">KSh {{ number_format($stats['revenue_today'], 0) }}</p>
+            <p class="mt-1 text-sm text-slate-500">Total KSh {{ number_format($stats['revenue_total'], 0) }}</p>
         </article>
         <article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p class="text-sm font-semibold text-slate-600">Customers</p>
-            <p class="mt-4 text-2xl font-bold tracking-tight text-brand-950">Coming soon</p>
-            <p class="mt-1 text-sm text-slate-500">Customer reporting</p>
+            <p class="text-sm font-semibold text-slate-600">Customers & sessions</p>
+            <p class="mt-4 text-3xl font-bold tracking-tight text-brand-950">{{ $stats['active_sessions'] }}</p>
+            <p class="mt-1 text-sm text-slate-500">Active sessions · {{ $stats['customers'] }} paid customers</p>
         </article>
     </section>
 

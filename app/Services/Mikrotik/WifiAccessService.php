@@ -240,59 +240,33 @@ class WifiAccessService
     }
 
     /**
-     * Disconnect and remove sessions whose access has expired.
+     * Disconnect and remove sessions whose access has expired,
+     * including stale provisioned sessions that were never activated.
      */
-    public function expireDueSessions(): int
+    public function expireDueSessions(int $unactivatedExpiryHours = 24): int
     {
-        $sessions = WifiSession::whereIn('status', [
-            'active',
-            'provisioned',
-        ])
-            ->whereNotNull('expires_at')
-            ->where('expires_at', '<=', now())
+        $staleCutoff = now()->subHours(max(1, $unactivatedExpiryHours));
+
+        $sessions = WifiSession::with('router')
+            ->where(function ($query) use ($staleCutoff): void {
+                $query->where(function ($active): void {
+                    $active->whereIn('status', ['active', 'provisioned'])
+                        ->whereNotNull('expires_at')
+                        ->where('expires_at', '<=', now());
+                })->orWhere(function ($stale) use ($staleCutoff): void {
+                    $stale->where('status', 'provisioned')
+                        ->whereNull('expires_at')
+                        ->where('created_at', '<=', $staleCutoff);
+                });
+            })
             ->get();
 
         $expired = 0;
 
         foreach ($sessions as $session) {
             try {
-                $router = $session->router;
-
-                if (! $router) {
-                    throw new RuntimeException(
-                        'Router is unavailable for this session.'
-                    );
-                }
-
-                if ($router->isPullMode()) {
-                    $session->update([
-                        'status' => 'expiring',
-                        'last_error' => null,
-                    ]);
-
-                    $expired++;
-
-                    continue;
-                }
-
-                $this->mikrotik->disconnectHotspotUser(
-                    $router,
-                    $session->hotspot_username
-                );
-
-                $this->mikrotik->removeHotspotUser(
-                    $router,
-                    $session->hotspot_username
-                );
-
-                $session->update([
-                    'status' => 'expired',
-                    'disconnected_at' => now(),
-                    'last_error' => null,
-                ]);
-
+                $this->disconnectSession($session);
                 $expired++;
-
             } catch (Throwable $exception) {
                 $session->update([
                     'last_error' => $exception->getMessage(),
@@ -301,5 +275,46 @@ class WifiAccessService
         }
 
         return $expired;
+    }
+
+    /**
+     * Manually or automatically disconnect a customer session on MikroTik.
+     */
+    public function disconnectSession(WifiSession $session): WifiSession
+    {
+        $router = $session->router;
+
+        if (! $router) {
+            throw new RuntimeException(
+                'Router is unavailable for this session.'
+            );
+        }
+
+        if ($router->isPullMode()) {
+            $session->update([
+                'status' => 'expiring',
+                'last_error' => null,
+            ]);
+
+            return $session->fresh();
+        }
+
+        $this->mikrotik->disconnectHotspotUser(
+            $router,
+            $session->hotspot_username
+        );
+
+        $this->mikrotik->removeHotspotUser(
+            $router,
+            $session->hotspot_username
+        );
+
+        $session->update([
+            'status' => 'expired',
+            'disconnected_at' => now(),
+            'last_error' => null,
+        ]);
+
+        return $session->fresh();
     }
 }

@@ -2,20 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\ProvisionWifiAccessJob;
 use App\Models\Payment;
-use App\Services\Mikrotik\WifiAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Throwable;
 
 class MpesaCallbackController extends Controller
 {
-    public function handle(
-        Request $request,
-        WifiAccessService $wifiAccess
-    ): JsonResponse {
+    public function handle(Request $request): JsonResponse
+    {
         $callback = $request->input('Body.stkCallback');
 
         if (! is_array($callback)) {
@@ -114,15 +111,7 @@ class MpesaCallbackController extends Controller
         });
 
         if ($paidPayment) {
-            try {
-                $session = $wifiAccess->provision($paidPayment);
-                $wifiAccess->authorize($session);
-            } catch (Throwable $exception) {
-                Log::error('Wi-Fi session provisioning failed after M-Pesa payment.', [
-                    'payment_id' => $paidPayment->id,
-                    'error' => $exception->getMessage(),
-                ]);
-            }
+            ProvisionWifiAccessJob::dispatch($paidPayment->id)->afterCommit();
         }
 
         return response()->json([

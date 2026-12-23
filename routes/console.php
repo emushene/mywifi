@@ -11,3 +11,7 @@ use Illuminate\Support\Facades\Schedule;
 Schedule::command('wifi:expire-sessions')
     ->everyMinute()
     ->withoutOverlapping();
+
+Schedule::command('routers:check-health')
+    ->everyFiveMinutes()
+    ->withoutOverlapping();

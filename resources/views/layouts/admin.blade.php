@@ -26,6 +26,8 @@
                 <a class="shrink-0 rounded-lg px-3 py-2 text-sm font-medium text-white/75 transition hover:bg-white/10 hover:text-white" href="{{ route('admin.locations.index') }}">Locations</a>
                 <a class="shrink-0 rounded-lg px-3 py-2 text-sm font-medium text-white/75 transition hover:bg-white/10 hover:text-white" href="{{ route('admin.routers.index') }}">Routers</a>
                 <a class="shrink-0 rounded-lg px-3 py-2 text-sm font-medium text-white/75 transition hover:bg-white/10 hover:text-white" href="{{ route('admin.packages.index') }}">Packages</a>
+                <a class="shrink-0 rounded-lg px-3 py-2 text-sm font-medium text-white/75 transition hover:bg-white/10 hover:text-white" href="{{ route('admin.payments.index') }}">Payments</a>
+                <a class="shrink-0 rounded-lg px-3 py-2 text-sm font-medium text-white/75 transition hover:bg-white/10 hover:text-white" href="{{ route('admin.sessions.index') }}">Sessions</a>
             </nav>
         </div>
     </header>

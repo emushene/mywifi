@@ -262,6 +262,38 @@
     </section>
     @endif
 
+    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+                <p class="text-xs font-bold uppercase tracking-wider text-brand-700">Captive Portal Redirect</p>
+                <h2 class="text-lg font-bold text-brand-950">Upload <code>login.html</code> to MikroTik</h2>
+                <p class="mt-1 text-sm text-slate-600">
+                    Download this redirect file and drag it into WinBox → <strong>Files</strong> → <code>hotspot/login.html</code> (replacing the default page). Connecting devices will automatically open your MyWiFi payment portal.
+                </p>
+            </div>
+            <a class="button-primary shrink-0" href="{{ route('admin.routers.portal-html', $router) }}">Download login.html</a>
+        </div>
+
+        <details class="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <summary class="cursor-pointer text-sm font-semibold text-slate-800">Optional: LAN / DHCP / NAT / Walled Garden script</summary>
+            <div class="mt-3 flex justify-end">
+                <button
+                    class="button-secondary"
+                    type="button"
+                    onclick="navigator.clipboard.writeText(document.getElementById('networkConfigScript').value).then(() => { this.textContent = 'Copied!'; setTimeout(() => { this.textContent = 'Copy script'; }, 2000); })"
+                >
+                    Copy script
+                </button>
+            </div>
+            <textarea
+                id="networkConfigScript"
+                class="mt-3 w-full rounded-xl border border-slate-300 bg-slate-950 p-4 font-mono text-xs leading-6 text-slate-100 focus:outline-none"
+                rows="10"
+                readonly
+            >{{ $networkConfigScript }}</textarea>
+        </details>
+    </section>
+
     <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div class="border-b border-slate-200 px-4 py-4 sm:px-6">
             <h2 class="font-semibold text-brand-950">Recent Wi-Fi sessions on this router</h2>
