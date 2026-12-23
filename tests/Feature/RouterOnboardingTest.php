@@ -530,6 +530,7 @@ class RouterOnboardingTest extends TestCase
         $status = $this->getJson(route('payments.status', ['publicId' => $payment->public_id]));
         $status->assertOk()
             ->assertJsonPath('status', 'paid')
+            ->assertJsonPath('ready_to_connect', true)
             ->assertJsonPath('wifi_session.username', $session->hotspot_username);
     }
 }

@@ -127,14 +127,29 @@ class PaymentController extends Controller
             'status' => $payment->status,
             'message' => $messages[$payment->status] ?? 'Payment status unavailable.',
             'paid_at' => $payment->paid_at?->toISOString(),
+            'ready_to_connect' => false,
+            'provisioning_failed' => false,
         ];
 
-        if ($payment->status === 'paid' && $payment->wifiSession) {
-            $payload['wifi_session'] = [
-                'status' => $payment->wifiSession->status,
-                'username' => $payment->wifiSession->hotspot_username,
-                'password' => $payment->wifiSession->hotspot_password,
-            ];
+        if ($payment->status === 'paid') {
+            $session = $payment->wifiSession;
+
+            if (! $session) {
+                $payload['message'] = 'Payment confirmed! Creating your Wi-Fi access...';
+            } elseif ($session->status === 'provisioning') {
+                $payload['message'] = 'Payment confirmed! Activating your account on the router...';
+            } elseif ($session->status === 'failed') {
+                $payload['message'] = 'Payment confirmed, but router activation failed. Tap Reconnect shortly or contact support.';
+                $payload['provisioning_failed'] = true;
+            } elseif (in_array($session->status, ['provisioned', 'active'], true)) {
+                $payload['message'] = 'Payment confirmed! Connecting you to the internet now...';
+                $payload['ready_to_connect'] = true;
+                $payload['wifi_session'] = [
+                    'status' => $session->status,
+                    'username' => $session->hotspot_username,
+                    'password' => $session->hotspot_password,
+                ];
+            }
         }
 
         return response()->json($payload);

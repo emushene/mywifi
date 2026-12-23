@@ -135,6 +135,30 @@
             document.getElementById('phone').focus({ preventScroll: true });
         }
 
+        function submitHotspotLogin(session, hotspotLoginUrl, redirectAfterLoginUrl) {
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = hotspotLoginUrl;
+
+            const fields = {
+                username: session.username,
+                password: session.password,
+            };
+
+            fields.dst = redirectAfterLoginUrl || 'https://www.google.com';
+
+            Object.entries(fields).forEach(([key, value]) => {
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = key;
+                input.value = value;
+                form.appendChild(input);
+            });
+
+            document.body.appendChild(form);
+            form.submit();
+        }
+
         async function checkPaymentStatus(reference) {
             const message = document.getElementById('paymentMessage');
 
@@ -156,6 +180,18 @@
                 message.textContent = result.message;
 
                 if (result.status === 'paid') {
+                    if (result.provisioning_failed) {
+                        showPaymentMessage(message, 'error');
+                        clearInterval(paymentPolling);
+                        paymentPolling = null;
+                        return;
+                    }
+
+                    if (!result.ready_to_connect || !result.wifi_session) {
+                        showPaymentMessage(message, 'pending');
+                        return;
+                    }
+
                     showPaymentMessage(message, 'success');
                     clearInterval(paymentPolling);
                     paymentPolling = null;
@@ -163,30 +199,20 @@
                     const hotspotLoginUrl = @js($hotspotLoginUrl);
                     const redirectAfterLoginUrl = @js($redirectAfterLoginUrl);
 
-                    if (result.wifi_session && hotspotLoginUrl) {
-                        const form = document.createElement('form');
-                        form.method = 'POST';
-                        form.action = hotspotLoginUrl;
-
-                        const fields = {
-                            username: result.wifi_session.username,
-                            password: result.wifi_session.password,
+                    if (hotspotLoginUrl) {
+                        const connectBtn = document.createElement('button');
+                        connectBtn.type = 'button';
+                        connectBtn.className = 'button-primary mt-3 w-full';
+                        connectBtn.textContent = 'Connect to Wi-Fi now';
+                        connectBtn.onclick = function () {
+                            submitHotspotLogin(result.wifi_session, hotspotLoginUrl, redirectAfterLoginUrl);
                         };
+                        message.appendChild(document.createElement('br'));
+                        message.appendChild(connectBtn);
 
-                        if (redirectAfterLoginUrl) {
-                            fields.dst = redirectAfterLoginUrl;
-                        }
-
-                        Object.entries(fields).forEach(([key, value]) => {
-                            const input = document.createElement('input');
-                            input.type = 'hidden';
-                            input.name = key;
-                            input.value = value;
-                            form.appendChild(input);
-                        });
-
-                        document.body.appendChild(form);
-                        form.submit();
+                        submitHotspotLogin(result.wifi_session, hotspotLoginUrl, redirectAfterLoginUrl);
+                    } else {
+                        message.textContent = 'Payment confirmed and your Wi-Fi access is active! Open the Wi-Fi sign-in popup or use "Reconnect" below if prompted.';
                     }
 
                     return;
@@ -249,7 +275,7 @@
 
                 paymentPolling = setInterval(function () {
                     checkPaymentStatus(reference);
-                }, 5000);
+                }, 2000);
             } catch (error) {
                 message.textContent = error.message;
                 showPaymentMessage(message, 'error');
@@ -307,9 +333,7 @@
                         password: result.wifi_session.password,
                     };
 
-                    if (redirectAfterLoginUrl) {
-                        fields.dst = redirectAfterLoginUrl;
-                    }
+                    fields.dst = redirectAfterLoginUrl || 'https://www.google.com';
 
                     Object.entries(fields).forEach(([key, value]) => {
                         const input = document.createElement('input');
