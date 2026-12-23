@@ -70,7 +70,7 @@
                                     <dl class="mt-2.5 space-y-1 border-t border-slate-100 pt-2 text-[11px] sm:mt-3 sm:space-y-1.5 sm:pt-3 sm:text-xs">
                                         <div class="flex items-center justify-between gap-1">
                                             <dt class="text-slate-500">Time</dt>
-                                            <dd class="font-semibold text-slate-800">{{ $package->validity_minutes }} min</dd>
+                                            <dd class="font-semibold text-slate-800">{{ $package->formattedValidity() }}</dd>
                                         </div>
                                         <div class="flex items-center justify-between gap-1">
                                             <dt class="text-slate-500">Speed</dt>
@@ -140,7 +140,12 @@
     </div>
 
     <footer class="border-t border-slate-200 bg-white px-4 py-4 text-center text-xs text-slate-500">
-        SwordTech · Infrastructure Solutions Experts · Kenya
+        <p class="font-medium text-slate-700">SwordTech · Infrastructure Solutions Architects · Nairobi - Kenya</p>
+        <div class="mt-1.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+            <a class="font-medium text-brand-800 hover:underline" href="tel:+254180516997">+254 180516997</a>
+            <span aria-hidden="true">·</span>
+            <a class="font-medium text-brand-800 hover:underline" href="mailto:e.mushene@gmail.com">e.mushene@gmail.com</a>
+        </div>
     </footer>
 
     <script>

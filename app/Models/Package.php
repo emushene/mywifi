@@ -39,4 +39,44 @@ class Package extends Model
     {
         return $this->hasMany(WifiSession::class);
     }
+
+    /**
+     * Format package validity minutes into a friendly duration (weeks, days, hours, minutes).
+     */
+    public function formattedValidity(): string
+    {
+        $remaining = max(0, (int) $this->validity_minutes);
+
+        if ($remaining === 0) {
+            return '0 min';
+        }
+
+        $units = [
+            ['label' => 'week', 'minutes' => 10080],
+            ['label' => 'day', 'minutes' => 1440],
+            ['label' => 'hr', 'minutes' => 60],
+            ['label' => 'min', 'minutes' => 1],
+        ];
+
+        $parts = [];
+
+        foreach ($units as $unit) {
+            $value = intdiv($remaining, $unit['minutes']);
+
+            if ($value > 0) {
+                $label = $value === 1 || $unit['label'] === 'min'
+                    ? $unit['label']
+                    : $unit['label'].'s';
+
+                $parts[] = "{$value} {$label}";
+                $remaining %= $unit['minutes'];
+            }
+
+            if (count($parts) === 2) {
+                break;
+            }
+        }
+
+        return implode(' ', $parts);
+    }
 }

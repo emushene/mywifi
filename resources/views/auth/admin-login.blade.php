@@ -59,6 +59,13 @@
             </form>
         </section>
     </main>
-    <footer class="px-4 pb-6 text-center text-xs text-slate-500">SwordTech · Infrastructure Solutions Experts · Kenya</footer>
+    <footer class="px-4 pb-6 text-center text-xs text-slate-500">
+        SwordTech · Infrastructure Solutions Architects · Nairobi - Kenya
+        <div class="mt-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+            <a class="hover:text-brand-900 hover:underline" href="tel:+254180516997">+254 180516997</a>
+            <span aria-hidden="true">·</span>
+            <a class="hover:text-brand-900 hover:underline" href="mailto:e.mushene@gmail.com">e.mushene@gmail.com</a>
+        </div>
+    </footer>
 </body>
 </html>

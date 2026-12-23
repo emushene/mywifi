@@ -432,4 +432,17 @@ class PlatformArchitectureTest extends TestCase
             'identifier' => 'ULN5G7T9YG',
         ])->assertNotFound();
     }
+
+    public function test_package_validity_formats_human_readable_durations(): void
+    {
+        $this->assertSame('30 min', (new Package(['validity_minutes' => 30]))->formattedValidity());
+        $this->assertSame('1 hr', (new Package(['validity_minutes' => 60]))->formattedValidity());
+        $this->assertSame('1 hr 30 min', (new Package(['validity_minutes' => 90]))->formattedValidity());
+        $this->assertSame('6 hrs', (new Package(['validity_minutes' => 360]))->formattedValidity());
+        $this->assertSame('1 day', (new Package(['validity_minutes' => 1440]))->formattedValidity());
+        $this->assertSame('3 days', (new Package(['validity_minutes' => 4320]))->formattedValidity());
+        $this->assertSame('1 week', (new Package(['validity_minutes' => 10080]))->formattedValidity());
+        $this->assertSame('2 weeks', (new Package(['validity_minutes' => 20160]))->formattedValidity());
+        $this->assertSame('1 week 2 days', (new Package(['validity_minutes' => 12960]))->formattedValidity());
+    }
 }

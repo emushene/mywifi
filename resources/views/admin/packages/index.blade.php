@@ -33,15 +33,7 @@
                             <td class="table-cell font-semibold text-brand-950">{{ $package->name }}</td>
                             <td class="table-cell">{{ $package->location->name }}</td>
                             <td class="table-cell font-semibold text-brand-950">KSh {{ number_format((float) $package->price, 2) }}</td>
-                            <td class="table-cell">
-                                @if($package->validity_minutes >= 1440)
-                                    {{ number_format($package->validity_minutes / 1440, 1) }} days
-                                @elseif($package->validity_minutes >= 60)
-                                    {{ number_format($package->validity_minutes / 60, 1) }} hours
-                                @else
-                                    {{ $package->validity_minutes }} minutes
-                                @endif
-                            </td>
+                            <td class="table-cell">{{ $package->formattedValidity() }}</td>
                             <td class="table-cell">{{ $package->download_speed }} / {{ $package->upload_speed }} Mbps</td>
                             <td class="table-cell">
                                 <span class="inline-flex rounded-full px-3 py-1 text-xs font-semibold {{ $package->is_active ? 'bg-brand-100 text-brand-900' : 'bg-slate-100 text-slate-600' }}">

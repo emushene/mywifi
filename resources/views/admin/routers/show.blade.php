@@ -252,7 +252,7 @@
                         <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
                             <p class="font-semibold text-brand-950">{{ $package->name }}</p>
                             <p class="mt-1 text-xs text-slate-600">
-                                Profile: <code>mywifi-package-{{ $package->id }}</code> · {{ $package->upload_speed }}M/{{ $package->download_speed }}M · {{ $package->validity_minutes }} mins
+                                Profile: <code>mywifi-package-{{ $package->id }}</code> · {{ $package->upload_speed }}M/{{ $package->download_speed }}M · {{ $package->formattedValidity() }}
                             </p>
                         </div>
                     @endforeach
