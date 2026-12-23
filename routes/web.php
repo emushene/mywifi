@@ -55,6 +55,11 @@ Route::get('/payments/status/{publicId}', [
     'status',
 ])->middleware('throttle:30,1')->name('payments.status');
 
+Route::post('/payments/reconnect', [
+    PaymentController::class,
+    'reconnect',
+])->middleware('throttle:10,1')->name('payments.reconnect');
+
 Route::post(
     '/mikrotik/hotspot/login',
     [HotspotLoginController::class, 'handle']

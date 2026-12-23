@@ -88,6 +88,19 @@
 
                 <div class="hidden mt-4 rounded-xl border px-4 py-3 text-sm leading-6" id="paymentMessage" role="status" aria-live="polite"></div>
             </section>
+
+            <section class="mx-auto w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7" aria-labelledby="reconnect-heading">
+                <p class="text-xs font-bold uppercase tracking-[0.18em] text-brand-700">Already paid?</p>
+                <h2 class="mt-2 text-lg font-bold text-brand-950" id="reconnect-heading">Reconnect your device</h2>
+                <p class="mt-1 text-sm text-slate-600">Enter the M-Pesa phone number or receipt code from your active package to get back online without paying again.</p>
+
+                <form class="mt-4 flex flex-col gap-3 sm:flex-row" id="reconnectForm">
+                    <input class="form-control flex-1" type="text" id="reconnectIdentifier" name="identifier" placeholder="0712 345 678 or ULN5G7T9YG" required maxlength="50">
+                    <button class="button-secondary shrink-0" type="submit" id="reconnectButton">Reconnect</button>
+                </form>
+
+                <div class="hidden mt-4 rounded-xl border px-4 py-3 text-sm leading-6" id="reconnectMessage" role="status" aria-live="polite"></div>
+            </section>
         </div>
     </main>
 
@@ -243,6 +256,80 @@
             } finally {
                 button.disabled = false;
                 button.textContent = 'Pay with M-Pesa';
+            }
+        });
+
+        document.getElementById('reconnectForm').addEventListener('submit', async function (event) {
+            event.preventDefault();
+
+            const button = document.getElementById('reconnectButton');
+            const message = document.getElementById('reconnectMessage');
+            const identifier = document.getElementById('reconnectIdentifier').value.trim();
+
+            button.disabled = true;
+            button.textContent = 'Checking...';
+            showPaymentMessage(message, 'pending');
+            message.textContent = 'Looking up your active Wi-Fi session...';
+
+            try {
+                const response = await fetch('{{ route("payments.reconnect") }}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
+                    },
+                    body: JSON.stringify({
+                        identifier: identifier,
+                        device_mac: document.getElementById('deviceMac').value || null
+                    })
+                });
+
+                const result = await response.json();
+
+                if (!response.ok || !result.wifi_session) {
+                    throw new Error(result.message || 'No active session found.');
+                }
+
+                message.textContent = result.message;
+                showPaymentMessage(message, 'success');
+
+                const hotspotLoginUrl = @js($hotspotLoginUrl);
+                const redirectAfterLoginUrl = @js($redirectAfterLoginUrl);
+
+                if (hotspotLoginUrl) {
+                    const form = document.createElement('form');
+                    form.method = 'POST';
+                    form.action = hotspotLoginUrl;
+
+                    const fields = {
+                        username: result.wifi_session.username,
+                        password: result.wifi_session.password,
+                    };
+
+                    if (redirectAfterLoginUrl) {
+                        fields.dst = redirectAfterLoginUrl;
+                    }
+
+                    Object.entries(fields).forEach(([key, value]) => {
+                        const input = document.createElement('input');
+                        input.type = 'hidden';
+                        input.name = key;
+                        input.value = value;
+                        form.appendChild(input);
+                    });
+
+                    document.body.appendChild(form);
+                    form.submit();
+                } else {
+                    message.textContent = 'Active session found! Please connect from the Wi-Fi captive portal popup to complete login automatically.';
+                }
+            } catch (error) {
+                message.textContent = error.message;
+                showPaymentMessage(message, 'error');
+            } finally {
+                button.disabled = false;
+                button.textContent = 'Reconnect';
             }
         });
     </script>

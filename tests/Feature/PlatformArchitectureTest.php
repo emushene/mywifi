@@ -350,4 +350,86 @@ class PlatformArchitectureTest extends TestCase
         $response->assertSee('link-login-only', false);
         $response->assertSee('name="mac"', false);
     }
+
+    public function test_customer_can_reconnect_by_phone_or_receipt_when_session_is_active(): void
+    {
+        $location = $this->createLocation();
+        $package = Package::create([
+            'location_id' => $location->id,
+            'name' => '6 Hours',
+            'price' => 20,
+            'validity_minutes' => 360,
+            'download_speed' => 10,
+            'upload_speed' => 5,
+            'is_active' => true,
+        ]);
+
+        $router = Router::create([
+            'location_id' => $location->id,
+            'connection_mode' => 'pull',
+            'vpn_status' => 'connected',
+            'name' => 'Reconnect GW',
+            'host' => 'cgnat-pull',
+            'api_port' => 8729,
+            'username' => 'pull-agent',
+            'password' => 'secret',
+            'use_ssl' => true,
+            'is_active' => true,
+            'onboarding_status' => 'onboarded',
+        ]);
+
+        $payment = Payment::create([
+            'public_id' => '77777777-7777-7777-7777-777777777777',
+            'location_id' => $location->id,
+            'package_id' => $package->id,
+            'phone_number' => '254702245943',
+            'device_mac' => 'AA:BB:CC:11:22:33',
+            'amount' => 20,
+            'currency' => 'KES',
+            'provider' => 'mpesa',
+            'status' => 'paid',
+            'mpesa_receipt_number' => 'ULN5G7T9YG',
+            'paid_at' => now(),
+        ]);
+
+        $session = WifiSession::create([
+            'payment_id' => $payment->id,
+            'router_id' => $router->id,
+            'package_id' => $package->id,
+            'phone_number' => '254702245943',
+            'device_mac' => 'AA:BB:CC:11:22:33',
+            'router_ip' => 'cgnat-pull',
+            'hotspot_username' => 'mwrecon123',
+            'hotspot_password' => 'recon-pass',
+            'status' => 'active',
+            'started_at' => now(),
+            'expires_at' => now()->addHours(5),
+        ]);
+
+        // Same phone + same MAC succeeds
+        $this->postJson(route('payments.reconnect'), [
+            'identifier' => '0702245943',
+            'device_mac' => 'AA:BB:CC:11:22:33',
+        ])->assertOk()
+            ->assertJsonPath('status', 'found')
+            ->assertJsonPath('wifi_session.username', 'mwrecon123');
+
+        // Same phone + different MAC is blocked
+        $this->postJson(route('payments.reconnect'), [
+            'identifier' => '0702245943',
+            'device_mac' => 'FF:EE:DD:00:00:01',
+        ])->assertForbidden();
+
+        // Exact M-Pesa receipt succeeds
+        $this->postJson(route('payments.reconnect'), [
+            'identifier' => 'uln5g7t9yg',
+        ])->assertOk()
+            ->assertJsonPath('wifi_session.username', $session->hotspot_username);
+
+        // Expired session returns 404
+        $session->update(['status' => 'expired', 'expires_at' => now()->subMinute()]);
+        $this->postJson(route('payments.reconnect'), [
+            'identifier' => 'ULN5G7T9YG',
+        ])->assertNotFound();
+    }
 }

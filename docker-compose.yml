@@ -1,0 +1,95 @@
+name: devices
+
+services:
+  app-init:
+    image: ghcr.io/emushene/mywifi:latest
+    container_name: devices-app-init
+    restart: "no"
+    volumes:
+      - devices-app:/shared
+    command: >
+      sh -c "
+        rm -rf /shared/* /shared/.[!.]* /shared/..?* &&
+        cp -a /var/www/html/. /shared/
+      "
+    networks:
+      - devices-network
+
+  app:
+    image: ghcr.io/emushene/mywifi:latest
+    container_name: devices-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - devices-app:/var/www/html
+      - devices-storage:/var/www/html/storage
+    depends_on:
+      app-init:
+        condition: service_completed_successfully
+    networks:
+      - devices-network
+
+  scheduler:
+    image: ghcr.io/emushene/mywifi:latest
+    container_name: devices-scheduler
+    restart: unless-stopped
+    env_file:
+      - .env
+    command: php artisan schedule:work
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - devices-app:/var/www/html
+      - devices-storage:/var/www/html/storage
+    depends_on:
+      app-init:
+        condition: service_completed_successfully
+    networks:
+      - devices-network
+
+  queue:
+    image: ghcr.io/emushene/mywifi:latest
+    container_name: devices-queue
+    restart: unless-stopped
+    env_file:
+      - .env
+    command: php artisan queue:work --sleep=3 --tries=5 --max-time=3600
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - devices-app:/var/www/html
+      - devices-storage:/var/www/html/storage
+    depends_on:
+      app-init:
+        condition: service_completed_successfully
+    networks:
+      - devices-network
+
+  nginx:
+    image: nginx:alpine
+    container_name: devices-nginx
+    restart: unless-stopped
+    ports:
+      - "18085:80"
+    volumes:
+      - devices-app:/var/www/html:ro
+      - devices-storage:/var/www/html/storage:ro
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+    networks:
+      - devices-network
+
+volumes:
+  devices-app:
+    name: devices-app
+  devices-storage:
+    name: devices-storage
+
+networks:
+  devices-network:
+    name: devices-network
+    driver: bridge

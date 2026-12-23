@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Package;
 use App\Models\Payment;
+use App\Models\WifiSession;
 use App\Services\Mpesa\DarajaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -137,5 +138,86 @@ class PaymentController extends Controller
         }
 
         return response()->json($payload);
+    }
+
+    public function reconnect(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'identifier' => ['required', 'string', 'min:4', 'max:50'],
+            'device_mac' => [
+                'nullable',
+                'regex:/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/',
+            ],
+        ]);
+
+        $raw = trim($validated['identifier']);
+        $receipt = strtoupper($raw);
+        $digits = preg_replace('/\D+/', '', $raw) ?? '';
+        $normalizedPhone = null;
+
+        if ($digits !== '') {
+            if (str_starts_with($digits, '0')) {
+                $normalizedPhone = '254'.substr($digits, 1);
+            } elseif (str_starts_with($digits, '7') || str_starts_with($digits, '1')) {
+                $normalizedPhone = '254'.$digits;
+            } else {
+                $normalizedPhone = $digits;
+            }
+        }
+
+        $isPhoneLookup = $normalizedPhone !== null && preg_match('/^254[17]\d{8}$/', $normalizedPhone) === 1;
+        $deviceMac = isset($validated['device_mac']) ? strtoupper($validated['device_mac']) : null;
+
+        $session = WifiSession::with('payment')
+            ->where(function ($query): void {
+                $query->where(function ($active): void {
+                    $active->where('status', 'active')
+                        ->whereNotNull('expires_at')
+                        ->where('expires_at', '>', now());
+                })->orWhere(function ($provisioned): void {
+                    $provisioned->where('status', 'provisioned')
+                        ->where(function ($exp): void {
+                            $exp->whereNull('expires_at')
+                                ->orWhere('expires_at', '>', now());
+                        });
+                });
+            })
+            ->where(function ($query) use ($isPhoneLookup, $normalizedPhone, $receipt): void {
+                if ($isPhoneLookup) {
+                    $query->where('phone_number', $normalizedPhone);
+                } else {
+                    $query->whereHas('payment', fn ($p) => $p->where('mpesa_receipt_number', $receipt));
+                }
+            })
+            ->latest()
+            ->first();
+
+        if (! $session) {
+            return response()->json([
+                'message' => 'No active Wi-Fi session found for that phone number or M-Pesa receipt.',
+            ], 404);
+        }
+
+        if (
+            $isPhoneLookup
+            && $session->device_mac !== null
+            && $deviceMac !== null
+            && strtoupper($session->device_mac) !== $deviceMac
+        ) {
+            return response()->json([
+                'message' => 'This session is linked to a different device. Please enter your M-Pesa receipt code instead.',
+            ], 403);
+        }
+
+        return response()->json([
+            'status' => 'found',
+            'message' => 'Active session found. Reconnecting your device...',
+            'wifi_session' => [
+                'status' => $session->status,
+                'username' => $session->hotspot_username,
+                'password' => $session->hotspot_password,
+                'expires_at' => $session->expires_at?->toISOString(),
+            ],
+        ]);
     }
 }
