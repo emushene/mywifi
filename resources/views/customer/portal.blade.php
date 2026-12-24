@@ -12,6 +12,19 @@
     <header class="border-b border-slate-200 bg-white">
         <div class="mx-auto flex max-w-5xl items-center justify-between gap-3 px-3 py-3 sm:px-6">
             @include('partials.brand', ['href' => route('customer.portal')])
+            <details class="relative shrink-0" data-mobile-menu>
+                <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-brand-950 shadow-sm focus-visible:outline-brand-700 [&::-webkit-details-marker]:hidden">
+                    <svg aria-hidden="true" class="size-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewBox="0 0 24 24">
+                        <path d="M4 6h16M4 12h16M4 18h16"></path>
+                    </svg>
+                    <span class="sr-only sm:not-sr-only">Menu</span>
+                </summary>
+                <nav aria-label="More options" class="absolute right-0 top-full z-50 mt-2 flex w-64 max-w-[calc(100vw-1.5rem)] flex-col gap-1 rounded-2xl border border-slate-200 bg-white p-3 text-sm font-semibold text-slate-700 shadow-xl">
+                    <a class="rounded-lg px-3 py-3 hover:bg-brand-50 hover:text-brand-800" href="{{ route('public.home') }}">SwordTech services</a>
+                    <a class="rounded-lg px-3 py-3 hover:bg-brand-50 hover:text-brand-800" href="{{ route('portal.login') }}">Client portal sign in</a>
+                    <a class="rounded-lg px-3 py-3 hover:bg-brand-50 hover:text-brand-800" href="tel:+254180516997">Call support</a>
+                </nav>
+            </details>
         </div>
     </header>
 
@@ -23,18 +36,29 @@
                         <h1 class="text-xl font-bold tracking-tight sm:text-2xl">Fast Wi-Fi, instant M-Pesa</h1>
                         <p class="mt-0.5 text-xs text-white/75 sm:text-sm">Pick a plan below or reconnect your active session.</p>
                     </div>
-                    <form class="flex w-full gap-2 sm:w-auto sm:min-w-[340px]" id="reconnectForm">
+                    <form class="flex w-full flex-col gap-2 sm:w-auto sm:min-w-[340px]" id="reconnectForm">
                         <input
-                            class="min-h-10 flex-1 rounded-xl border border-white/20 bg-white px-3 py-2 text-sm text-slate-950 placeholder:text-slate-400 focus:border-brand-100 focus:outline-none focus:ring-2 focus:ring-white/30"
+                            class="min-h-10 w-full rounded-xl border border-white/20 bg-white px-3 py-2 text-sm text-slate-950 placeholder:text-slate-400 focus:border-brand-100 focus:outline-none focus:ring-2 focus:ring-white/30"
+                            type="tel"
+                            id="reconnectPhoneNumber"
+                            name="phone_number"
+                            placeholder="Phone number used to pay"
+                            autocomplete="tel"
+                            required
+                            maxlength="20"
+                        >
+                        <input
+                            class="min-h-10 w-full rounded-xl border border-white/20 bg-white px-3 py-2 text-sm text-slate-950 placeholder:text-slate-400 focus:border-brand-100 focus:outline-none focus:ring-2 focus:ring-white/30"
                             type="text"
-                            id="reconnectIdentifier"
-                            name="identifier"
-                            placeholder="Already paid? Phone or receipt"
+                            id="reconnectReceiptNumber"
+                            name="mpesa_receipt_number"
+                            placeholder="M-Pesa receipt code"
+                            autocomplete="off"
                             required
                             maxlength="50"
                         >
                         <button
-                            class="inline-flex min-h-10 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/20 disabled:opacity-60 sm:text-sm"
+                            class="inline-flex min-h-10 w-full shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/20 disabled:opacity-60 sm:text-sm"
                             type="submit"
                             id="reconnectButton"
                         >
@@ -223,8 +247,11 @@
             const message = document.getElementById('paymentMessage');
 
             try {
+                const deviceMac = document.getElementById('deviceMac').value;
+                const statusUrl = '/payments/status/' + encodeURIComponent(reference)
+                    + (deviceMac ? '?device_mac=' + encodeURIComponent(deviceMac) : '');
                 const response = await fetch(
-                    '/payments/status/' + encodeURIComponent(reference),
+                    statusUrl,
                     { headers: { 'Accept': 'application/json' } }
                 );
 
@@ -346,7 +373,8 @@
 
             const button = document.getElementById('reconnectButton');
             const message = document.getElementById('reconnectMessage');
-            const identifier = document.getElementById('reconnectIdentifier').value.trim();
+            const phoneNumber = document.getElementById('reconnectPhoneNumber').value.trim();
+            const receiptNumber = document.getElementById('reconnectReceiptNumber').value.trim();
 
             button.disabled = true;
             button.textContent = 'Checking...';
@@ -362,7 +390,8 @@
                         'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
                     },
                     body: JSON.stringify({
-                        identifier: identifier,
+                        phone_number: phoneNumber,
+                        mpesa_receipt_number: receiptNumber,
                         device_mac: document.getElementById('deviceMac').value || null
                     })
                 });

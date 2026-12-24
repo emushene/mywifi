@@ -173,7 +173,8 @@ class MikrotikService
         Router $router,
         Package $package,
         string $username,
-        string $password
+        string $password,
+        ?string $deviceMac = null
     ): array {
         $client = $this->connect($router);
 
@@ -196,6 +197,11 @@ class MikrotikService
         $query->equal('limit-uptime', $this->formatRouterOsDuration($package->validity_minutes));
         $query->equal('disabled', 'no');
 
+        $normalizedMac = $deviceMac !== null ? strtoupper(trim($deviceMac)) : '';
+        if ($normalizedMac !== '' && preg_match('/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/', $normalizedMac) === 1) {
+            $query->equal('mac-address', $normalizedMac);
+        }
+
         $client->query($query)->read();
 
         // Retrieve the created account and its RouterOS ID.
@@ -209,6 +215,40 @@ class MikrotikService
         }
 
         return $createdUsers[0];
+    }
+
+    /**
+     * Bind an existing HotSpot user account to a specific client MAC address.
+     */
+    public function bindHotspotUserMac(
+        Router $router,
+        string $username,
+        string $deviceMac
+    ): bool {
+        $normalizedMac = strtoupper(trim($deviceMac));
+
+        if (preg_match('/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/', $normalizedMac) !== 1) {
+            return false;
+        }
+
+        $client = $this->connect($router);
+
+        $search = new Query('/ip/hotspot/user/print');
+        $search->where('name', $username);
+
+        $users = $client->query($search)->read();
+
+        if (empty($users) || empty($users[0]['.id'])) {
+            return false;
+        }
+
+        $update = new Query('/ip/hotspot/user/set');
+        $update->equal('.id', $users[0]['.id']);
+        $update->equal('mac-address', $normalizedMac);
+
+        $client->query($update)->read();
+
+        return true;
     }
 
     /**

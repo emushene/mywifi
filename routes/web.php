@@ -12,15 +12,26 @@ use App\Http\Controllers\Mikrotik\HotspotLoginController;
 use App\Http\Controllers\Mikrotik\MikrotikPullController;
 use App\Http\Controllers\MpesaCallbackController;
 use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\Portal\PortalActivityController;
+use App\Http\Controllers\Portal\PortalAuthController;
+use App\Http\Controllers\Portal\PortalDashboardController;
+use App\Http\Controllers\Portal\PortalLocationController;
+use App\Http\Controllers\Portal\PortalPackageController;
+use App\Http\Controllers\Portal\PortalRouterController;
+use App\Http\Controllers\Portal\PortalTeamController;
+use App\Http\Controllers\PublicSiteController;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return Auth::check()
-        ? redirect()->route('admin.dashboard')
-        : redirect()->route('admin.login');
-});
+Route::get('/', [PublicSiteController::class, 'home'])->name('public.home');
+Route::get('/mikrotik-hotspot-billing', [PublicSiteController::class, 'hotspotBilling'])
+    ->name('public.hotspot-billing');
+Route::get('/services/{slug}', [PublicSiteController::class, 'showService'])
+    ->name('public.services.show');
+Route::get('/sitemap.xml', [PublicSiteController::class, 'sitemap'])
+    ->name('public.sitemap');
+Route::get('/robots.txt', [PublicSiteController::class, 'robots'])
+    ->name('public.robots');
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AdminLoginController::class, 'create'])
@@ -28,6 +39,107 @@ Route::middleware('guest')->group(function () {
 
     Route::post('/login', [AdminLoginController::class, 'store'])
         ->name('admin.login.store');
+});
+
+Route::prefix('portal')
+    ->name('portal.')
+    ->group(function () {
+        Route::middleware('guest')->group(function () {
+            Route::get('/login', [PortalAuthController::class, 'showLogin'])
+                ->name('login');
+
+            Route::post('/login', [PortalAuthController::class, 'login'])
+                ->middleware('throttle:10,1')
+                ->name('login.store');
+
+            Route::get('/register', [PortalAuthController::class, 'showRegistration'])
+                ->name('register');
+
+            Route::post('/register', [PortalAuthController::class, 'register'])
+                ->middleware('throttle:5,1')
+                ->name('register.store');
+        });
+
+        Route::middleware('auth')->group(function () {
+            Route::post('/logout', [PortalAuthController::class, 'logout'])
+                ->name('logout');
+
+            Route::get('/invitations/{token}', [PortalTeamController::class, 'showInvitation'])
+                ->middleware('verified')
+                ->name('invitation.show');
+
+            Route::post('/invitations/{token}', [PortalTeamController::class, 'acceptInvitation'])
+                ->middleware('verified')
+                ->name('invitation.accept');
+        });
+
+        Route::middleware(['auth', 'verified', 'organization'])
+            ->group(function () {
+                Route::get('/', [PortalDashboardController::class, 'index'])
+                    ->name('dashboard');
+
+                Route::get('/locations', [PortalLocationController::class, 'index'])
+                    ->name('locations.index');
+                Route::get('/locations/create', [PortalLocationController::class, 'create'])
+                    ->name('locations.create');
+                Route::post('/locations', [PortalLocationController::class, 'store'])
+                    ->name('locations.store');
+                Route::get('/locations/{locationId}/edit', [PortalLocationController::class, 'edit'])
+                    ->name('locations.edit');
+                Route::put('/locations/{locationId}', [PortalLocationController::class, 'update'])
+                    ->name('locations.update');
+
+                Route::get('/routers', [PortalRouterController::class, 'index'])
+                    ->name('routers.index');
+                Route::get('/routers/create', [PortalRouterController::class, 'create'])
+                    ->name('routers.create');
+                Route::post('/routers', [PortalRouterController::class, 'store'])
+                    ->middleware('throttle:5,1')
+                    ->name('routers.store');
+                Route::get('/routers/{routerId}', [PortalRouterController::class, 'show'])
+                    ->name('routers.show');
+
+                Route::get('/packages', [PortalPackageController::class, 'index'])
+                    ->name('packages.index');
+                Route::get('/packages/create', [PortalPackageController::class, 'create'])
+                    ->name('packages.create');
+                Route::post('/packages', [PortalPackageController::class, 'store'])
+                    ->name('packages.store');
+                Route::get('/packages/{packageId}/edit', [PortalPackageController::class, 'edit'])
+                    ->name('packages.edit');
+                Route::put('/packages/{packageId}', [PortalPackageController::class, 'update'])
+                    ->name('packages.update');
+
+                Route::get('/sessions', [PortalActivityController::class, 'sessions'])
+                    ->name('sessions.index');
+                Route::get('/payments', [PortalActivityController::class, 'payments'])
+                    ->name('payments.index');
+
+                Route::get('/team', [PortalTeamController::class, 'index'])
+                    ->name('team.index');
+                Route::post('/team/invitations', [PortalTeamController::class, 'invite'])
+                    ->middleware('throttle:5,1')
+                    ->name('team.invitations.store');
+                Route::put('/team/members/{userId}', [PortalTeamController::class, 'updateMember'])
+                    ->name('team.members.update');
+                Route::delete('/team/members/{userId}', [PortalTeamController::class, 'removeMember'])
+                    ->name('team.members.destroy');
+                Route::delete('/team/invitations/{invitationId}', [PortalTeamController::class, 'revokeInvitation'])
+                    ->name('team.invitations.destroy');
+            });
+    });
+
+Route::middleware('auth')->group(function () {
+    Route::get('/portal/email/verify', [PortalAuthController::class, 'verificationNotice'])
+        ->name('verification.notice');
+
+    Route::get('/portal/email/verify/{id}/{hash}', [PortalAuthController::class, 'verify'])
+        ->middleware(['signed', 'throttle:6,1'])
+        ->name('verification.verify');
+
+    Route::post('/portal/email/verification-notification', [PortalAuthController::class, 'resendVerification'])
+        ->middleware('throttle:6,1')
+        ->name('verification.send');
 });
 
 // Public customer payment endpoints

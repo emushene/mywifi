@@ -16,6 +16,7 @@ use App\Services\Mikrotik\RouterConnectionService;
 use App\Services\Mikrotik\RouterProvisioningService;
 use App\Services\Mikrotik\WifiAccessService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Queue;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -351,8 +352,10 @@ class PlatformArchitectureTest extends TestCase
         $response->assertSee('name="mac"', false);
     }
 
-    public function test_customer_can_reconnect_by_phone_or_receipt_when_session_is_active(): void
+    public function test_reconnect_requires_payment_details_and_matching_device_mac(): void
     {
+        $this->withoutMiddleware(ThrottleRequests::class);
+
         $location = $this->createLocation();
         $package = Package::create([
             'location_id' => $location->id,
@@ -406,30 +409,107 @@ class PlatformArchitectureTest extends TestCase
             'expires_at' => now()->addHours(5),
         ]);
 
-        // Same phone + same MAC succeeds
+        // Phone and receipt together with the matching MAC allow reconnect
         $this->postJson(route('payments.reconnect'), [
-            'identifier' => '0702245943',
+            'phone_number' => '0702245943',
+            'mpesa_receipt_number' => 'uln5g7t9yg',
             'device_mac' => 'AA:BB:CC:11:22:33',
         ])->assertOk()
             ->assertJsonPath('status', 'found')
             ->assertJsonPath('wifi_session.username', 'mwrecon123');
 
-        // Same phone + different MAC is blocked
+        // Phone-only lookup is rejected
         $this->postJson(route('payments.reconnect'), [
-            'identifier' => '0702245943',
-            'device_mac' => 'FF:EE:DD:00:00:01',
-        ])->assertForbidden();
+            'phone_number' => '0702245943',
+            'device_mac' => 'AA:BB:CC:11:22:33',
+        ])->assertStatus(422);
 
-        // Exact M-Pesa receipt succeeds
+        // Receipt-only lookup is rejected
         $this->postJson(route('payments.reconnect'), [
-            'identifier' => 'uln5g7t9yg',
-        ])->assertOk()
+            'mpesa_receipt_number' => 'ULN5G7T9YG',
+            'device_mac' => 'AA:BB:CC:11:22:33',
+        ])->assertStatus(422);
+
+        // Incorrect payment details are rejected with a uniform 404
+        $this->postJson(route('payments.reconnect'), [
+            'phone_number' => '0702245943',
+            'mpesa_receipt_number' => 'NOTTHERE',
+            'device_mac' => 'AA:BB:CC:11:22:33',
+        ])->assertNotFound();
+
+        // A missing MAC is rejected with a uniform 404
+        $this->postJson(route('payments.reconnect'), [
+            'phone_number' => '0702245943',
+            'mpesa_receipt_number' => 'ULN5G7T9YG',
+        ])->assertNotFound();
+
+        // A different MAC is rejected with a uniform 404
+        $this->postJson(route('payments.reconnect'), [
+            'phone_number' => '0702245943',
+            'mpesa_receipt_number' => 'ULN5G7T9YG',
+            'device_mac' => 'FF:EE:DD:00:00:01',
+        ])->assertNotFound();
+
+        // Phone and receipt lookups cannot retrieve credentials for an unbound session
+        $session->update(['device_mac' => null]);
+        $this->postJson(route('payments.reconnect'), [
+            'phone_number' => '0702245943',
+            'mpesa_receipt_number' => 'ULN5G7T9YG',
+            'device_mac' => 'AA:BB:CC:11:22:33',
+        ])->assertNotFound();
+        $session->update(['device_mac' => 'AA:BB:CC:11:22:33']);
+
+        // Status endpoint does not expose credentials on active session without matching MAC
+        $this->getJson(route('payments.status', ['publicId' => $payment->public_id]))
+            ->assertOk()
+            ->assertJsonPath('ready_to_connect', false)
+            ->assertJsonMissingPath('wifi_session.password');
+
+        $this->getJson(route('payments.status', [
+            'publicId' => $payment->public_id,
+            'device_mac' => 'FF:EE:DD:00:00:01',
+        ]))
+            ->assertOk()
+            ->assertJsonPath('ready_to_connect', false)
+            ->assertJsonMissingPath('wifi_session.password');
+
+        $this->getJson(route('payments.status', [
+            'publicId' => $payment->public_id,
+            'device_mac' => 'AA:BB:CC:11:22:33',
+        ]))
+            ->assertOk()
+            ->assertJsonPath('ready_to_connect', true)
+            ->assertJsonPath('wifi_session.username', $session->hotspot_username);
+
+        // Provisioned sessions also require the matching MAC before disclosing credentials
+        $session->update(['status' => 'provisioned']);
+        $this->getJson(route('payments.status', ['publicId' => $payment->public_id]))
+            ->assertOk()
+            ->assertJsonPath('ready_to_connect', false)
+            ->assertJsonMissingPath('wifi_session.password');
+
+        $this->getJson(route('payments.status', [
+            'publicId' => $payment->public_id,
+            'device_mac' => 'not-a-mac',
+        ]))
+            ->assertOk()
+            ->assertJsonPath('ready_to_connect', false)
+            ->assertJsonMissingPath('wifi_session.password');
+
+        $this->getJson(route('payments.status', [
+            'publicId' => $payment->public_id,
+            'device_mac' => 'AA:BB:CC:11:22:33',
+        ]))
+            ->assertOk()
+            ->assertJsonPath('ready_to_connect', true)
             ->assertJsonPath('wifi_session.username', $session->hotspot_username);
 
         // Expired session returns 404
         $session->update(['status' => 'expired', 'expires_at' => now()->subMinute()]);
         $this->postJson(route('payments.reconnect'), [
-            'identifier' => 'ULN5G7T9YG',
+            'phone_number' => '0702245943',
+            'mpesa_receipt_number' => 'ULN5G7T9YG',
+            'device_mac' => 'AA:BB:CC:11:22:33',
         ])->assertNotFound();
     }
 

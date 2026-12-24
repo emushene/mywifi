@@ -7,6 +7,7 @@ use App\Models\Package;
 use App\Models\Router;
 use App\Models\RouterOnboardingToken;
 use App\Models\WifiSession;
+use App\Services\Mikrotik\MikrotikService;
 use App\Services\Mikrotik\RouterOnboardingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -138,7 +139,8 @@ class MikrotikPullController extends Controller
     public function sync(
         Request $request,
         string $token,
-        RouterOnboardingService $onboarding
+        RouterOnboardingService $onboarding,
+        MikrotikService $mikrotik
     ): Response {
         $record = RouterOnboardingToken::where('token', $token)
             ->with('router')
@@ -187,12 +189,14 @@ class MikrotikPullController extends Controller
         foreach ($packages as $package) {
             $profileName = 'mywifi-package-'.$package->id;
             $rateLimit = $package->upload_speed.'M/'.$package->download_speed.'M';
+            $sessionTimeout = $mikrotik->formatRouterOsDuration($package->validity_minutes);
 
-            $lines[] = ":if ([:len [/ip hotspot user profile find name=\"{$profileName}\"]] = 0) do={ /ip hotspot user profile add name=\"{$profileName}\" rate-limit=\"{$rateLimit}\" shared-users=1 on-login=\"{$onLoginScript}\" } else={ /ip hotspot user profile set [find name=\"{$profileName}\"] rate-limit=\"{$rateLimit}\" shared-users=1 on-login=\"{$onLoginScript}\" }";
+            $lines[] = ":if ([:len [/ip hotspot user profile find name=\"{$profileName}\"]] = 0) do={ /ip hotspot user profile add name=\"{$profileName}\" rate-limit=\"{$rateLimit}\" shared-users=1 session-timeout=\"{$sessionTimeout}\" on-login=\"{$onLoginScript}\" } else={ /ip hotspot user profile set [find name=\"{$profileName}\"] rate-limit=\"{$rateLimit}\" shared-users=1 session-timeout=\"{$sessionTimeout}\" on-login=\"{$onLoginScript}\" }";
         }
 
-        DB::transaction(function () use ($router, &$lines): void {
-            $toProvision = WifiSession::where('router_id', $router->id)
+        DB::transaction(function () use ($router, $mikrotik, &$lines): void {
+            $toProvision = WifiSession::with('package')
+                ->where('router_id', $router->id)
                 ->where('status', 'provisioning')
                 ->lockForUpdate()
                 ->get();
@@ -201,13 +205,61 @@ class MikrotikPullController extends Controller
                 $username = $this->escapeRscString($session->hotspot_username);
                 $password = $this->escapeRscString((string) $session->hotspot_password);
                 $profile = 'mywifi-package-'.$session->package_id;
+                $limitUptime = $session->package
+                    ? $mikrotik->formatRouterOsDuration($session->package->validity_minutes)
+                    : null;
 
-                $lines[] = ":if ([:len [/ip hotspot user find name=\"{$username}\"]] = 0) do={ /ip hotspot user add name=\"{$username}\" password=\"{$password}\" profile=\"{$profile}\" disabled=no }";
+                $normalizedMac = $session->device_mac !== null
+                    ? strtoupper(trim($session->device_mac))
+                    : '';
+                $hasValidMac = $normalizedMac !== ''
+                    && preg_match('/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/', $normalizedMac) === 1;
+
+                $extraArgs = '';
+                if ($limitUptime !== null) {
+                    $extraArgs .= " limit-uptime=\"{$limitUptime}\"";
+                }
+                if ($hasValidMac) {
+                    $extraArgs .= " mac-address=\"{$normalizedMac}\"";
+                }
+
+                $lines[] = ":if ([:len [/ip hotspot user find name=\"{$username}\"]] = 0) do={ /ip hotspot user add name=\"{$username}\" password=\"{$password}\" profile=\"{$profile}\"{$extraArgs} disabled=no }";
 
                 $session->update([
                     'status' => 'provisioned',
                     'authorized_at' => now(),
                     'last_error' => null,
+                    'metadata' => array_merge(
+                        $session->metadata ?? [],
+                        ['mac_locked_on_router' => $hasValidMac]
+                    ),
+                ]);
+            }
+
+            $toBindMac = WifiSession::where('router_id', $router->id)
+                ->where('status', 'active')
+                ->whereNotNull('device_mac')
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($toBindMac as $session) {
+                $metadata = $session->metadata ?? [];
+                if (! empty($metadata['mac_locked_on_router'])) {
+                    continue;
+                }
+
+                $normalizedMac = strtoupper(trim((string) $session->device_mac));
+                if (preg_match('/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/', $normalizedMac) !== 1) {
+                    continue;
+                }
+
+                $username = $this->escapeRscString($session->hotspot_username);
+                $lines[] = "/ip hotspot user set [find name=\"{$username}\"] mac-address=\"{$normalizedMac}\"";
+
+                $session->update([
+                    'metadata' => array_merge($metadata, [
+                        'mac_locked_on_router' => true,
+                    ]),
                 ]);
             }
 

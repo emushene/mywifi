@@ -48,7 +48,7 @@ class RouterOnboardingService
         $routerId = $router->id;
 
         return sprintf(
-            ':local payload ("{\"router_id\":%d,\"username\":\"".$user."\"}"); /tool fetch url="%s" http-method=post http-header-field="Content-Type: application/json,X-Router-Secret: %s" http-data=$payload keep-result=no',
+            ':local payload ("{\"router_id\":%d,\"username\":\"".$user."\",\"mac_address\":\"".$"mac-address"."\"}"); /tool fetch url="%s" http-method=post http-header-field="Content-Type: application/json,X-Router-Secret: %s" http-data=$payload keep-result=no',
             $routerId,
             $webhookUrl,
             $secret

@@ -111,11 +111,16 @@ class PaymentController extends Controller
         }
     }
 
-    public function status(string $publicId): JsonResponse
+    public function status(Request $request, string $publicId): JsonResponse
     {
         $payment = Payment::with('wifiSession')
             ->where('public_id', $publicId)
             ->firstOrFail();
+
+        $rawMac = $request->query('device_mac');
+        $requestMac = is_string($rawMac) && preg_match('/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/', trim($rawMac)) === 1
+            ? strtoupper(trim($rawMac))
+            : null;
 
         $messages = [
             'pending' => 'Waiting for M-Pesa confirmation.',
@@ -142,13 +147,19 @@ class PaymentController extends Controller
                 $payload['message'] = 'Payment confirmed, but router activation failed. Tap Reconnect shortly or contact support.';
                 $payload['provisioning_failed'] = true;
             } elseif (in_array($session->status, ['provisioned', 'active'], true)) {
-                $payload['message'] = 'Payment confirmed! Connecting you to the internet now...';
-                $payload['ready_to_connect'] = true;
-                $payload['wifi_session'] = [
-                    'status' => $session->status,
-                    'username' => $session->hotspot_username,
-                    'password' => $session->hotspot_password,
-                ];
+                $boundMac = $session->device_mac !== null ? strtoupper(trim($session->device_mac)) : null;
+
+                if ($boundMac !== null && $requestMac !== $boundMac) {
+                    $payload['message'] = 'Payment confirmed. This session is already bound to a device.';
+                } else {
+                    $payload['message'] = 'Payment confirmed! Connecting you to the internet now...';
+                    $payload['ready_to_connect'] = true;
+                    $payload['wifi_session'] = [
+                        'status' => $session->status,
+                        'username' => $session->hotspot_username,
+                        'password' => $session->hotspot_password,
+                    ];
+                }
             }
         }
 
@@ -158,17 +169,15 @@ class PaymentController extends Controller
     public function reconnect(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'identifier' => ['required', 'string', 'min:4', 'max:50'],
+            'phone_number' => ['required', 'string', 'max:20'],
+            'mpesa_receipt_number' => ['required', 'string', 'min:4', 'max:50'],
             'device_mac' => [
                 'nullable',
                 'regex:/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/',
             ],
         ]);
 
-        $raw = trim($validated['identifier']);
-        $receipt = strtoupper($raw);
-        $digits = preg_replace('/\D+/', '', $raw) ?? '';
-        $normalizedPhone = null;
+        $digits = preg_replace('/\D+/', '', trim($validated['phone_number'])) ?? '';
 
         if ($digits !== '') {
             if (str_starts_with($digits, '0')) {
@@ -178,10 +187,20 @@ class PaymentController extends Controller
             } else {
                 $normalizedPhone = $digits;
             }
+        } else {
+            $normalizedPhone = '';
         }
 
-        $isPhoneLookup = $normalizedPhone !== null && preg_match('/^254[17]\d{8}$/', $normalizedPhone) === 1;
-        $deviceMac = isset($validated['device_mac']) ? strtoupper($validated['device_mac']) : null;
+        $receipt = strtoupper(trim($validated['mpesa_receipt_number']));
+        $deviceMac = isset($validated['device_mac']) ? strtoupper(trim($validated['device_mac'])) : null;
+
+        $genericError = [
+            'message' => 'Unable to reconnect this device. Please verify the payment details and use the same device.',
+        ];
+
+        if (preg_match('/^254[17]\d{8}$/', $normalizedPhone) !== 1) {
+            return response()->json($genericError, 404);
+        }
 
         $session = WifiSession::with('payment')
             ->where(function ($query): void {
@@ -197,31 +216,23 @@ class PaymentController extends Controller
                         });
                 });
             })
-            ->where(function ($query) use ($isPhoneLookup, $normalizedPhone, $receipt): void {
-                if ($isPhoneLookup) {
-                    $query->where('phone_number', $normalizedPhone);
-                } else {
-                    $query->whereHas('payment', fn ($p) => $p->where('mpesa_receipt_number', $receipt));
-                }
+            ->where('phone_number', $normalizedPhone)
+            ->whereHas('payment', function ($query) use ($receipt): void {
+                $query->where('mpesa_receipt_number', $receipt);
             })
             ->latest()
             ->first();
 
         if (! $session) {
-            return response()->json([
-                'message' => 'No active Wi-Fi session found for that phone number or M-Pesa receipt.',
-            ], 404);
+            return response()->json($genericError, 404);
         }
 
-        if (
-            $isPhoneLookup
-            && $session->device_mac !== null
-            && $deviceMac !== null
-            && strtoupper($session->device_mac) !== $deviceMac
-        ) {
-            return response()->json([
-                'message' => 'This session is linked to a different device. Please enter your M-Pesa receipt code instead.',
-            ], 403);
+        $boundMac = $session->device_mac !== null ? strtoupper(trim($session->device_mac)) : null;
+
+        // Enforce strict device binding for both phone and M-Pesa receipt lookups.
+        // Never bypass the check when device_mac is omitted by the caller.
+        if ($boundMac === null || $deviceMac === null || $boundMac !== $deviceMac) {
+            return response()->json($genericError, 404);
         }
 
         return response()->json([

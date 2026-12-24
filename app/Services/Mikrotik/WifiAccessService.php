@@ -135,8 +135,11 @@ class WifiAccessService
                 $router,
                 $package,
                 $session->hotspot_username,
-                $session->hotspot_password
+                $session->hotspot_password,
+                $session->device_mac
             );
+
+            $macLocked = filled($session->device_mac);
 
             $session->update([
                 'router_user_id' => $routerUser['.id'] ?? null,
@@ -147,6 +150,7 @@ class WifiAccessService
                     $session->metadata ?? [],
                     [
                         'account_provisioned_at' => now()->toISOString(),
+                        'mac_locked_on_router' => $macLocked,
                     ]
                 ),
             ]);
@@ -166,7 +170,7 @@ class WifiAccessService
     /**
      * Start package validity after verifying the customer's first connection.
      */
-    public function activateOnFirstLogin(WifiSession $session): WifiSession
+    public function activateOnFirstLogin(WifiSession $session, ?string $reportedMac = null): WifiSession
     {
         $session->refresh();
 
@@ -190,10 +194,6 @@ class WifiAccessService
             );
         }
 
-        if ($router->isPullMode()) {
-            return $session;
-        }
-
         if (! $package->is_active || $package->validity_minutes <= 0) {
             throw new RuntimeException(
                 'The Wi-Fi package is inactive or has invalid validity.'
@@ -201,6 +201,7 @@ class WifiAccessService
         }
 
         $activeSession = null;
+        $verifiedMac = $reportedMac !== null ? strtoupper(trim($reportedMac)) : null;
 
         if (! $router->isPullMode()) {
             // Verify that this account is genuinely connected to the router.
@@ -214,6 +215,22 @@ class WifiAccessService
                     'The customer is not connected to the HotSpot.'
                 );
             }
+
+            if (! empty($activeSession['mac-address'])) {
+                $verifiedMac = strtoupper(trim((string) $activeSession['mac-address']));
+            }
+        }
+
+        $existingMac = $session->device_mac !== null ? strtoupper(trim($session->device_mac)) : null;
+        $boundMac = $existingMac ?: $verifiedMac;
+        $macLockedOnRouter = (bool) ($session->metadata['mac_locked_on_router'] ?? false);
+
+        if (! $router->isPullMode() && $boundMac !== null && ! $macLockedOnRouter) {
+            $macLockedOnRouter = $this->mikrotik->bindHotspotUserMac(
+                $router,
+                $session->hotspot_username,
+                $boundMac
+            );
         }
 
         $startedAt = now();
@@ -224,14 +241,15 @@ class WifiAccessService
             'expires_at' => $startedAt->copy()->addMinutes(
                 $package->validity_minutes
             ),
-            'device_mac' => $activeSession['mac-address'] ?? $session->device_mac,
+            'device_mac' => $boundMac,
             'last_error' => null,
             'metadata' => array_merge(
                 $session->metadata ?? [],
                 [
                     'first_login_at' => $startedAt->toISOString(),
                     'router_address' => $activeSession['address'] ?? null,
-                    'router_mac_address' => $activeSession['mac-address'] ?? null,
+                    'router_mac_address' => $verifiedMac,
+                    'mac_locked_on_router' => $macLockedOnRouter,
                 ]
             ),
         ]);

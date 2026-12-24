@@ -8,10 +8,11 @@ use Tests\TestCase;
 
 class ExampleTest extends TestCase
 {
-    public function test_guest_is_redirected_to_admin_login(): void
+    public function test_homepage_is_public(): void
     {
         $response = $this->get('/');
 
-        $response->assertRedirect(route('admin.login'));
+        $response->assertOk()
+            ->assertSee('Build a network your business can grow on.');
     }
 }

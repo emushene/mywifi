@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureOrganizationAccess;
 use App\Http\Middleware\EnsureUserIsAdmin;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -30,9 +31,19 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'admin' => EnsureUserIsAdmin::class,
+            'organization' => EnsureOrganizationAccess::class,
         ]);
 
-        $middleware->redirectGuestsTo('/login');
+        $middleware->redirectGuestsTo(
+            fn (Request $request) => $request->is('portal*')
+                ? route('portal.login')
+                : route('admin.login')
+        );
+        $middleware->redirectUsersTo(
+            fn (Request $request) => $request->user()?->is_admin
+                ? route('admin.dashboard')
+                : route('portal.dashboard')
+        );
 
         $middleware->validateCsrfTokens(except: [
             'mpesa/callback',

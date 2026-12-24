@@ -432,10 +432,34 @@ class RouterOnboardingTest extends TestCase
 
         $syncResponse->assertOk();
         $syncResponse->assertSee('mywifi-package-'.$package->id, false);
+        $syncResponse->assertSee('session-timeout="02:00:00"', false);
         $syncResponse->assertSee('/ip hotspot user add name="mwcgnatuser1"', false);
+        $syncResponse->assertSee('limit-uptime="02:00:00"', false);
 
         $session->refresh();
         $this->assertSame('provisioned', $session->status);
+
+        // Pull-mode on-login webhook activates session and records MAC
+        $this->postJson(route('mikrotik.hotspot.login'), [
+            'router_id' => $router->id,
+            'username' => 'mwcgnatuser1',
+            'mac_address' => 'aa:bb:cc:11:22:99',
+        ], ['X-Router-Secret' => 'cgnat-secret-456'])
+            ->assertOk()
+            ->assertJsonPath('status', 'active');
+
+        $session->refresh();
+        $this->assertSame('active', $session->status);
+        $this->assertSame('AA:BB:CC:11:22:99', $session->device_mac);
+        $this->assertNotNull($session->expires_at);
+
+        // Next pull sync locks the learned MAC address on the router
+        $macBindSync = $this->get(route('mikrotik.sync', ['token' => $token->token]), [
+            'X-Router-Secret' => 'cgnat-secret-456',
+        ]);
+        $macBindSync->assertOk();
+        $macBindSync->assertSee('/ip hotspot user set [find name="mwcgnatuser1"] mac-address="AA:BB:CC:11:22:99"', false);
+        $this->assertTrue((bool) ($session->fresh()->metadata['mac_locked_on_router'] ?? false));
 
         // Simulate expiry in pull mode
         $session->update([
@@ -530,6 +554,13 @@ class RouterOnboardingTest extends TestCase
         $status = $this->getJson(route('payments.status', ['publicId' => $payment->public_id]));
         $status->assertOk()
             ->assertJsonPath('status', 'paid')
+            ->assertJsonPath('ready_to_connect', false)
+            ->assertJsonMissingPath('wifi_session.password');
+
+        $this->getJson(route('payments.status', [
+            'publicId' => $payment->public_id,
+            'device_mac' => 'AA:BB:CC:DD:EE:FF',
+        ]))->assertOk()
             ->assertJsonPath('ready_to_connect', true)
             ->assertJsonPath('wifi_session.username', $session->hotspot_username);
     }

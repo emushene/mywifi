@@ -48,6 +48,10 @@ class HotspotLoginController extends Controller
         $data = $request->validate([
             'router_id' => ['required', 'integer', 'min:1'],
             'username' => ['required', 'string', 'max:100'],
+            'mac_address' => [
+                'nullable',
+                'regex:/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/',
+            ],
         ]);
 
         $session = WifiSession::where(
@@ -64,7 +68,10 @@ class HotspotLoginController extends Controller
         }
 
         try {
-            $session = $wifiAccess->activateOnFirstLogin($session);
+            $session = $wifiAccess->activateOnFirstLogin(
+                $session,
+                $data['mac_address'] ?? null
+            );
 
             return response()->json([
                 'message' => 'Wi-Fi session activated.',

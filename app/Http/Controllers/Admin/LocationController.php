@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Location;
+use App\Models\Organization;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -36,7 +37,10 @@ class LocationController extends Controller
             'notes' => ['nullable', 'string'],
         ]);
 
-        Location::create($validated);
+        $platformOrganization = Organization::query()
+            ->where('is_platform', true)
+            ->firstOrFail();
+        $platformOrganization->locations()->create($validated);
 
         return redirect()
             ->route('admin.locations.index')
