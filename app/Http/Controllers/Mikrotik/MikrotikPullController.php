@@ -197,7 +197,7 @@ class MikrotikPullController extends Controller
                 $rateLimit = $package->upload_speed.'M/'.$package->download_speed.'M';
                 $sessionTimeout = $mikrotik->formatRouterOsDuration($package->validity_minutes);
 
-                $lines[] = ":if ([:len [/ip hotspot user profile find name=\"{$profileName}\"]] = 0) do={ /ip hotspot user profile add name=\"{$profileName}\" rate-limit=\"{$rateLimit}\" shared-users=1 session-timeout=\"{$sessionTimeout}\" on-login=\"{$onLoginScript}\" } else={ /ip hotspot user profile set [find name=\"{$profileName}\"] rate-limit=\"{$rateLimit}\" shared-users=1 session-timeout=\"{$sessionTimeout}\" on-login=\"{$onLoginScript}\" }";
+                $lines[] = ":if ([:len [/ip hotspot user profile find name=\"{$profileName}\"]] = 0) do={ /ip hotspot user profile add name=\"{$profileName}\" rate-limit=\"{$rateLimit}\" shared-users=1 session-timeout={$sessionTimeout} on-login=\"{$onLoginScript}\" } else={ /ip hotspot user profile set [find name=\"{$profileName}\"] rate-limit=\"{$rateLimit}\" shared-users=1 session-timeout={$sessionTimeout} on-login=\"{$onLoginScript}\" }";
             }
 
             $profile->update([
@@ -232,10 +232,10 @@ class MikrotikPullController extends Controller
 
                 $extraArgs = '';
                 if ($limitUptime !== null) {
-                    $extraArgs .= " limit-uptime=\"{$limitUptime}\"";
+                    $extraArgs .= " limit-uptime={$limitUptime}";
                 }
                 if ($hasValidMac) {
-                    $extraArgs .= " mac-address=\"{$normalizedMac}\"";
+                    $extraArgs .= " mac-address={$normalizedMac}";
                 }
 
                 $lines[] = ":if ([:len [/ip hotspot user find name=\"{$username}\"]] = 0) do={ /ip hotspot user add name=\"{$username}\" password=\"{$password}\" profile=\"{$profile}\"{$extraArgs} disabled=no }";
@@ -281,7 +281,7 @@ class MikrotikPullController extends Controller
                 }
 
                 $username = $this->escapeRscString($session->hotspot_username);
-                $lines[] = "/ip hotspot user set [find name=\"{$username}\"] mac-address=\"{$normalizedMac}\"";
+                $lines[] = "/ip hotspot user set [find name=\"{$username}\"] mac-address={$normalizedMac}";
 
                 $session->update([
                     'metadata' => array_merge($metadata, [

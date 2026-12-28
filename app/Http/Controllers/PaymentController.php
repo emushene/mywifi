@@ -260,10 +260,19 @@ class PaymentController extends Controller
 
         $boundMac = $session->device_mac !== null ? strtoupper(trim($session->device_mac)) : null;
 
-        // Enforce strict single-device pegging for both phone and M-Pesa receipt lookups.
-        // Never bypass the check when device_mac is omitted by the caller.
-        if ($boundMac === null || $deviceMac === null || $boundMac !== $deviceMac) {
+        // Active sessions are strictly pegged to their bound device MAC.
+        if ($session->status === 'active' && ($boundMac === null || $deviceMac === null || $boundMac !== $deviceMac)) {
             return response()->json($genericError, 404);
+        }
+
+        // Provisioned sessions with a bound MAC also require an exact MAC match.
+        if ($boundMac !== null && ($deviceMac === null || $boundMac !== $deviceMac)) {
+            return response()->json($genericError, 404);
+        }
+
+        // If a provisioned session has no MAC yet and the caller provides one, bind it now.
+        if ($boundMac === null && $deviceMac !== null) {
+            $session->update(['device_mac' => $deviceMac]);
         }
 
         return response()->json([
