@@ -8,7 +8,7 @@ use App\Models\Router;
 use App\Models\RouterOnboardingToken;
 use App\Models\WifiSession;
 use App\Services\Mikrotik\MikrotikService;
-use App\Services\Mikrotik\RouterOnboardingService;
+use App\Services\Mikrotik\RouterOnboardingServic
 use App\Services\Mikrotik\RouterProvisioningService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -161,7 +161,11 @@ class MikrotikPullController extends Controller
         $providedSecret = (string) $request->header('X-Router-Secret');
         $expectedSecret = (string) $router->webhook_secret;
 
-        if ($expectedSecret === '' || $providedSecret === '' || ! hash_equals($expectedSecret, $providedSecret)) {
+        if (
+            $expectedSecret === ''
+            || $providedSecret === ''
+            || ! hash_equals($expectedSecret, $providedSecret)
+        ) {
             return response(
                 "# Unauthorised.\n",
                 401,
@@ -195,7 +199,9 @@ class MikrotikPullController extends Controller
             foreach ($packages as $package) {
                 $profileName = 'mywifi-package-'.$package->id;
                 $rateLimit = $package->upload_speed.'M/'.$package->download_speed.'M';
-                $sessionTimeout = $mikrotik->formatRouterOsDuration($package->validity_minutes);
+                $sessionTimeout = $mikrotik->formatRouterOsDuration(
+                    $package->validity_minutes
+                );
 
                 $lines[] = ":if ([:len [/ip hotspot user profile find name=\"{$profileName}\"]] = 0) do={ /ip hotspot user profile add name=\"{$profileName}\" rate-limit=\"{$rateLimit}\" shared-users=1 session-timeout={$sessionTimeout} on-login=\"{$onLoginScript}\" } else={ /ip hotspot user profile set [find name=\"{$profileName}\"] rate-limit=\"{$rateLimit}\" shared-users=1 session-timeout={$sessionTimeout} on-login=\"{$onLoginScript}\" }";
             }
@@ -217,28 +223,44 @@ class MikrotikPullController extends Controller
                 ->get();
 
             foreach ($toProvision as $session) {
-                $username = $this->escapeRscString($session->hotspot_username);
-                $password = $this->escapeRscString((string) $session->hotspot_password);
+                $username = $this->escapeRscString(
+                    $session->hotspot_username
+                );
+
+                $password = $this->escapeRscString(
+                    (string) $session->hotspot_password
+                );
+
                 $profile = 'mywifi-package-'.$session->package_id;
+
                 $limitUptime = $session->package
-                    ? $mikrotik->formatRouterOsDuration($session->package->validity_minutes)
+                    ? $mikrotik->formatRouterOsDuration(
+                        $session->package->validity_minutes
+                    )
                     : null;
 
                 $normalizedMac = $session->device_mac !== null
                     ? strtoupper(trim($session->device_mac))
                     : '';
+
                 $hasValidMac = $normalizedMac !== ''
-                    && preg_match('/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/', $normalizedMac) === 1;
+                    && preg_match(
+                        '/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/',
+                        $normalizedMac
+                    ) === 1;
 
                 $extraArgs = '';
+
                 if ($limitUptime !== null) {
                     $extraArgs .= " limit-uptime={$limitUptime}";
                 }
+
                 if ($hasValidMac) {
                     $extraArgs .= " mac-address={$normalizedMac}";
                 }
 
-                $lines[] = ":if ([:len [/ip hotspot user find name=\"{$username}\"]] = 0) do={ /ip hotspot user add name=\"{$username}\" password=\"{$password}\" profile=\"{$profile}\"{$extraArgs} disabled=no }";
+                // Create the hotspot user if missing, otherwise synchronize its credentials and settings.
+                $lines[] = ":if ([:len [/ip hotspot user find name=\"{$username}\"]] = 0) do={ /ip hotspot user add name=\"{$username}\" password=\"{$password}\" profile=\"{$profile}\"{$extraArgs} disabled=no } else={ /ip hotspot user set [find name=\"{$username}\"] password=\"{$password}\" profile=\"{$profile}\"{$extraArgs} disabled=no }";
 
                 $session->update([
                     'status' => 'provisioned',
@@ -258,11 +280,18 @@ class MikrotikPullController extends Controller
                 ->get();
 
             foreach ($toBindMac as $session) {
-                if ($session->expires_at === null && $session->package && $session->package->validity_minutes > 0) {
+                if (
+                    $session->expires_at === null
+                    && $session->package
+                    && $session->package->validity_minutes > 0
+                ) {
                     $startedAt = $session->started_at ?? now();
+
                     $session->update([
                         'started_at' => $startedAt,
-                        'expires_at' => $startedAt->copy()->addMinutes($session->package->validity_minutes),
+                        'expires_at' => $startedAt->copy()->addMinutes(
+                            $session->package->validity_minutes
+                        ),
                     ]);
                 }
 
@@ -271,16 +300,28 @@ class MikrotikPullController extends Controller
                 }
 
                 $metadata = $session->metadata ?? [];
+
                 if (! empty($metadata['mac_locked_on_router'])) {
                     continue;
                 }
 
-                $normalizedMac = strtoupper(trim((string) $session->device_mac));
-                if (preg_match('/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/', $normalizedMac) !== 1) {
+                $normalizedMac = strtoupper(
+                    trim((string) $session->device_mac)
+                );
+
+                if (
+                    preg_match(
+                        '/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/',
+                        $normalizedMac
+                    ) !== 1
+                ) {
                     continue;
                 }
 
-                $username = $this->escapeRscString($session->hotspot_username);
+                $username = $this->escapeRscString(
+                    $session->hotspot_username
+                );
+
                 $lines[] = "/ip hotspot user set [find name=\"{$username}\"] mac-address={$normalizedMac}";
 
                 $session->update([
@@ -303,7 +344,9 @@ class MikrotikPullController extends Controller
                 ->get();
 
             foreach ($toExpire as $session) {
-                $username = $this->escapeRscString($session->hotspot_username);
+                $username = $this->escapeRscString(
+                    $session->hotspot_username
+                );
 
                 $lines[] = "/ip hotspot active remove [find user=\"{$username}\"]";
                 $lines[] = "/ip hotspot user remove [find name=\"{$username}\"]";
@@ -325,6 +368,10 @@ class MikrotikPullController extends Controller
 
     private function escapeRscString(string $value): string
     {
-        return str_replace(['\\', '"', '$'], ['\\\\', '\\"', '\\$'], $value);
+        return str_replace(
+            ['\\', '"', '$'],
+            ['\\\\', '\\"', '\\$'],
+            $value
+        );
     }
 }
