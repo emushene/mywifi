@@ -146,7 +146,7 @@ Route::middleware('auth')->group(function () {
 Route::post('/payments/stk-push', [
     PaymentController::class,
     'stkPush',
-])->middleware('throttle:5,1')->name('payments.stk-push');
+])->middleware('throttle:stk-push')->name('payments.stk-push');
 
 // Public Safaricom callback
 Route::post('/mpesa/callback', [
@@ -170,7 +170,7 @@ Route::get('/payments/status/{publicId}', [
 Route::post('/payments/reconnect', [
     PaymentController::class,
     'reconnect',
-])->middleware('throttle:10,1')->name('payments.reconnect');
+])->middleware('throttle:reconnect')->name('payments.reconnect');
 
 Route::post(
     '/mikrotik/hotspot/login',
@@ -250,4 +250,7 @@ Route::prefix('admin')
 
         Route::post('/sessions/{session}/disconnect', [AdminSessionController::class, 'disconnect'])
             ->name('sessions.disconnect');
+
+        Route::post('/sessions/{session}/reset-mac', [AdminSessionController::class, 'resetDeviceMac'])
+            ->name('sessions.reset-mac');
     });

@@ -36,24 +36,15 @@
                         <h1 class="text-xl font-bold tracking-tight sm:text-2xl">Fast Wi-Fi, instant M-Pesa</h1>
                         <p class="mt-0.5 text-xs text-white/75 sm:text-sm">Pick a plan below or reconnect your active session.</p>
                     </div>
-                    <form class="flex w-full flex-col gap-2 sm:w-auto sm:min-w-[340px]" id="reconnectForm">
+                    <form class="flex w-full gap-2 sm:w-auto sm:min-w-[340px]" id="reconnectForm">
                         <input
-                            class="min-h-10 w-full rounded-xl border border-white/20 bg-white px-3 py-2 text-sm text-slate-950 placeholder:text-slate-400 focus:border-brand-100 focus:outline-none focus:ring-2 focus:ring-white/30"
-                            type="tel"
-                            id="reconnectPhoneNumber"
-                            name="phone_number"
-                            placeholder="Phone number used to pay"
-                            autocomplete="tel"
-                            required
-                            maxlength="20"
-                        >
-                        <input
-                            class="min-h-10 w-full rounded-xl border border-white/20 bg-white px-3 py-2 text-sm text-slate-950 placeholder:text-slate-400 focus:border-brand-100 focus:outline-none focus:ring-2 focus:ring-white/30"
+                            class="min-h-10 flex-1 rounded-xl border border-white/20 bg-white px-3 py-2 text-sm text-slate-950 placeholder:text-slate-400 focus:border-brand-100 focus:outline-none focus:ring-2 focus:ring-white/30"
                             type="text"
-                            id="reconnectReceiptNumber"
-                            name="mpesa_receipt_number"
-                            placeholder="M-Pesa receipt code"
-                            autocomplete="off"
+                            id="reconnectIdentifier"
+                            name="identifier"
+                            placeholder="Already paid? Phone or receipt"
+                            autocapitalize="characters"
+                            enterkeyhint="done"
                             required
                             maxlength="50"
                         >
@@ -71,6 +62,11 @@
         </section>
 
         <div class="mx-auto max-w-5xl px-3 py-4 sm:px-6 sm:py-8" id="packages-section">
+            @if(request()->boolean('connected'))
+                <div class="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900" role="status">
+                    You are connected to Wi-Fi! You can close this window or browse normally.
+                </div>
+            @endif
             @if($packages->isEmpty())
                 <section class="rounded-2xl border border-slate-200 bg-white px-5 py-10 text-center shadow-sm">
                     <h2 class="text-base font-bold text-brand-950 sm:text-lg">No packages available right now</h2>
@@ -150,16 +146,21 @@
                         placeholder="0712 345 678"
                         autocomplete="tel"
                         inputmode="tel"
+                        enterkeyhint="send"
                         required
-                        maxlength="13"
+                        maxlength="20"
                     >
                 </div>
                 <input type="hidden" id="packageId" name="package_id">
+                <input type="hidden" id="routerId" name="router_id" value="{{ $routerId ?? '' }}">
                 <input type="hidden" id="deviceMac" name="device_mac" value="{{ $deviceMac ?? '' }}">
                 <button class="button-primary w-full" type="submit" id="payButton">Pay with M-Pesa</button>
             </form>
 
-            <div class="hidden mt-3 rounded-xl border px-3.5 py-2.5 text-sm leading-6" id="paymentMessage" role="status" aria-live="polite"></div>
+            <div class="hidden mt-3 rounded-xl border px-3.5 py-2.5 text-sm leading-6" id="paymentMessage">
+                <p id="paymentStatusText" role="status" aria-live="polite"></p>
+                <div class="mt-2 empty:hidden" id="paymentActions"></div>
+            </div>
         </section>
     </div>
 
@@ -174,6 +175,11 @@
 
     <script>
         let paymentPolling = null;
+        let activePaymentReference = null;
+        let pollAttempts = 0;
+        let lastTriggerButton = null;
+        const MAX_POLL_ATTEMPTS = 45;
+        const PENDING_STORAGE_KEY = 'mywifi_pending_payment';
 
         const messageStyles = {
             pending: 'border-brand-100 bg-brand-50 text-brand-900',
@@ -187,8 +193,38 @@
             error: 'border-amber-300/60 bg-amber-500/20 text-amber-50'
         };
 
-        function showPaymentMessage(message, status) {
-            message.className = 'mt-3 rounded-xl border px-3.5 py-2.5 text-sm leading-6 ' + messageStyles[status];
+        function setPaymentFeedback(text, status) {
+            const box = document.getElementById('paymentMessage');
+            const textEl = document.getElementById('paymentStatusText');
+            textEl.textContent = text;
+            box.className = 'mt-3 rounded-xl border px-3.5 py-2.5 text-sm leading-6 ' + messageStyles[status];
+        }
+
+        function clearPaymentActions() {
+            document.getElementById('paymentActions').innerHTML = '';
+        }
+
+        function stopPaymentPolling() {
+            if (paymentPolling) {
+                clearInterval(paymentPolling);
+                paymentPolling = null;
+            }
+        }
+
+        function savePendingPayment(reference, packageLabel) {
+            try {
+                sessionStorage.setItem(PENDING_STORAGE_KEY, JSON.stringify({
+                    reference: reference,
+                    packageLabel: packageLabel,
+                    savedAt: Date.now()
+                }));
+            } catch (e) {}
+        }
+
+        function clearPendingPayment() {
+            try {
+                sessionStorage.removeItem(PENDING_STORAGE_KEY);
+            } catch (e) {}
         }
 
         function showReconnectMessage(message, status) {
@@ -196,11 +232,14 @@
         }
 
         function selectPackage(id, name, price) {
+            lastTriggerButton = document.activeElement instanceof HTMLElement ? document.activeElement : null;
             document.getElementById('packageId').value = id;
             document.getElementById('selectedPackage').textContent = name + ' — KSh ' + price;
 
-            const message = document.getElementById('paymentMessage');
-            message.className = 'hidden mt-3 rounded-xl border px-3.5 py-2.5 text-sm leading-6';
+            const box = document.getElementById('paymentMessage');
+            box.className = 'hidden mt-3 rounded-xl border px-3.5 py-2.5 text-sm leading-6';
+            document.getElementById('paymentStatusText').textContent = '';
+            clearPaymentActions();
 
             const modal = document.getElementById('paymentModal');
             modal.classList.remove('hidden');
@@ -211,7 +250,12 @@
         }
 
         function closePaymentModal() {
+            stopPaymentPolling();
             document.getElementById('paymentModal').classList.add('hidden');
+            if (lastTriggerButton) {
+                lastTriggerButton.focus();
+                lastTriggerButton = null;
+            }
         }
 
         document.getElementById('paymentModal').addEventListener('click', function (event) {
@@ -220,15 +264,45 @@
             }
         });
 
+        document.addEventListener('keydown', function (event) {
+            const modal = document.getElementById('paymentModal');
+            if (modal.classList.contains('hidden')) {
+                return;
+            }
+
+            if (event.key === 'Escape') {
+                closePaymentModal();
+                return;
+            }
+
+            if (event.key === 'Tab') {
+                const focusables = modal.querySelectorAll('button:not([disabled]), input:not([type="hidden"]):not([disabled])');
+                if (focusables.length === 0) {
+                    return;
+                }
+                const first = focusables[0];
+                const last = focusables[focusables.length - 1];
+                if (event.shiftKey && document.activeElement === first) {
+                    event.preventDefault();
+                    last.focus();
+                } else if (!event.shiftKey && document.activeElement === last) {
+                    event.preventDefault();
+                    first.focus();
+                }
+            }
+        });
+
         function submitHotspotLogin(session, hotspotLoginUrl, redirectAfterLoginUrl) {
             const form = document.createElement('form');
             form.method = 'POST';
             form.action = hotspotLoginUrl;
 
+            const fallbackSuccessUrl = window.location.origin + '/wifi?connected=1';
+
             const fields = {
                 username: session.username,
                 password: session.password,
-                dst: redirectAfterLoginUrl || 'https://www.google.com',
+                dst: redirectAfterLoginUrl || fallbackSuccessUrl,
             };
 
             Object.entries(fields).forEach(([key, value]) => {
@@ -243,9 +317,46 @@
             form.submit();
         }
 
-        async function checkPaymentStatus(reference) {
-            const message = document.getElementById('paymentMessage');
+        function startPolling(reference) {
+            stopPaymentPolling();
+            activePaymentReference = reference;
+            pollAttempts = 0;
 
+            checkPaymentStatus(reference);
+
+            paymentPolling = setInterval(function () {
+                if (document.hidden) {
+                    return;
+                }
+
+                pollAttempts += 1;
+                if (pollAttempts >= MAX_POLL_ATTEMPTS) {
+                    stopPaymentPolling();
+                    setPaymentFeedback('Still waiting for M-Pesa confirmation. If you already entered your PIN, tap Check status again.', 'pending');
+                    const actions = document.getElementById('paymentActions');
+                    clearPaymentActions();
+                    const retryBtn = document.createElement('button');
+                    retryBtn.type = 'button';
+                    retryBtn.className = 'button-secondary w-full';
+                    retryBtn.textContent = 'Check status again';
+                    retryBtn.onclick = function () {
+                        startPolling(reference);
+                    };
+                    actions.appendChild(retryBtn);
+                    return;
+                }
+
+                checkPaymentStatus(reference);
+            }, 2000);
+        }
+
+        document.addEventListener('visibilitychange', function () {
+            if (!document.hidden && activePaymentReference && paymentPolling) {
+                checkPaymentStatus(activePaymentReference);
+            }
+        });
+
+        async function checkPaymentStatus(reference) {
             try {
                 const deviceMac = document.getElementById('deviceMac').value;
                 const statusUrl = '/payments/status/' + encodeURIComponent(reference)
@@ -260,55 +371,58 @@
                 }
 
                 const result = await response.json();
-                message.textContent = result.message;
 
                 if (result.status === 'paid') {
                     if (result.provisioning_failed) {
-                        showPaymentMessage(message, 'error');
-                        clearInterval(paymentPolling);
-                        paymentPolling = null;
+                        clearPendingPayment();
+                        stopPaymentPolling();
+                        clearPaymentActions();
+                        setPaymentFeedback(result.message, 'error');
                         return;
                     }
 
                     if (!result.ready_to_connect || !result.wifi_session) {
-                        showPaymentMessage(message, 'pending');
+                        clearPaymentActions();
+                        setPaymentFeedback(result.message, 'pending');
                         return;
                     }
 
-                    showPaymentMessage(message, 'success');
-                    clearInterval(paymentPolling);
-                    paymentPolling = null;
+                    clearPendingPayment();
+                    stopPaymentPolling();
+                    clearPaymentActions();
+                    setPaymentFeedback(result.message, 'success');
 
                     const hotspotLoginUrl = @js($hotspotLoginUrl);
                     const redirectAfterLoginUrl = @js($redirectAfterLoginUrl);
 
                     if (hotspotLoginUrl) {
+                        const actions = document.getElementById('paymentActions');
                         const connectBtn = document.createElement('button');
                         connectBtn.type = 'button';
-                        connectBtn.className = 'button-primary mt-3 w-full';
+                        connectBtn.className = 'button-primary w-full';
                         connectBtn.textContent = 'Connect to Wi-Fi now';
                         connectBtn.onclick = function () {
                             submitHotspotLogin(result.wifi_session, hotspotLoginUrl, redirectAfterLoginUrl);
                         };
-                        message.appendChild(document.createElement('br'));
-                        message.appendChild(connectBtn);
+                        actions.appendChild(connectBtn);
 
                         submitHotspotLogin(result.wifi_session, hotspotLoginUrl, redirectAfterLoginUrl);
                     } else {
-                        message.textContent = 'Payment confirmed and your Wi-Fi access is active! Open the Wi-Fi sign-in popup or use Reconnect at the top.';
+                        setPaymentFeedback('Payment confirmed and your Wi-Fi access is active! Open the Wi-Fi sign-in popup or use Reconnect at the top.', 'success');
                     }
 
                     return;
                 }
 
                 if (result.status === 'failed') {
-                    showPaymentMessage(message, 'error');
-                    clearInterval(paymentPolling);
-                    paymentPolling = null;
+                    clearPendingPayment();
+                    stopPaymentPolling();
+                    clearPaymentActions();
+                    setPaymentFeedback(result.message, 'error');
                     return;
                 }
 
-                showPaymentMessage(message, 'pending');
+                setPaymentFeedback(result.message, 'pending');
             } catch (error) {
                 console.error(error);
             }
@@ -316,19 +430,15 @@
 
         document.getElementById('paymentForm').addEventListener('submit', async function (event) {
             event.preventDefault();
-
-            if (paymentPolling) {
-                clearInterval(paymentPolling);
-                paymentPolling = null;
-            }
+            stopPaymentPolling();
+            clearPaymentActions();
 
             const button = document.getElementById('payButton');
-            const message = document.getElementById('paymentMessage');
+            const rawPhone = document.getElementById('phone').value.replace(/[\s\-()]+/g, '');
 
             button.disabled = true;
             button.textContent = 'Sending STK Push...';
-            showPaymentMessage(message, 'pending');
-            message.textContent = 'Sending payment request to your phone...';
+            setPaymentFeedback('Sending payment request to your phone...', 'pending');
 
             try {
                 const response = await fetch('{{ route("payments.stk-push") }}', {
@@ -340,7 +450,8 @@
                     },
                     body: JSON.stringify({
                         package_id: document.getElementById('packageId').value,
-                        phone_number: document.getElementById('phone').value,
+                        router_id: document.getElementById('routerId').value || null,
+                        phone_number: rawPhone,
                         device_mac: document.getElementById('deviceMac').value || null
                     })
                 });
@@ -351,30 +462,41 @@
                     throw new Error(result.message || 'Unable to initiate payment.');
                 }
 
-                message.textContent = result.message;
+                setPaymentFeedback(result.message, 'pending');
                 const reference = result.payment_reference;
+                const pkgLabel = document.getElementById('selectedPackage').textContent;
+                savePendingPayment(reference, pkgLabel);
 
-                await checkPaymentStatus(reference);
-
-                paymentPolling = setInterval(function () {
-                    checkPaymentStatus(reference);
-                }, 2000);
+                startPolling(reference);
             } catch (error) {
-                message.textContent = error.message;
-                showPaymentMessage(message, 'error');
+                setPaymentFeedback(error.message, 'error');
             } finally {
                 button.disabled = false;
                 button.textContent = 'Pay with M-Pesa';
             }
         });
 
+        try {
+            const pendingRaw = sessionStorage.getItem(PENDING_STORAGE_KEY);
+            if (pendingRaw) {
+                const pending = JSON.parse(pendingRaw);
+                if (pending && pending.reference && pending.savedAt && (Date.now() - pending.savedAt) < 15 * 60 * 1000) {
+                    document.getElementById('selectedPackage').textContent = pending.packageLabel || 'Resuming payment check';
+                    document.getElementById('paymentModal').classList.remove('hidden');
+                    setPaymentFeedback('Resuming payment status check...', 'pending');
+                    startPolling(pending.reference);
+                } else {
+                    clearPendingPayment();
+                }
+            }
+        } catch (e) {}
+
         document.getElementById('reconnectForm').addEventListener('submit', async function (event) {
             event.preventDefault();
 
             const button = document.getElementById('reconnectButton');
             const message = document.getElementById('reconnectMessage');
-            const phoneNumber = document.getElementById('reconnectPhoneNumber').value.trim();
-            const receiptNumber = document.getElementById('reconnectReceiptNumber').value.trim();
+            const identifier = document.getElementById('reconnectIdentifier').value.trim();
 
             button.disabled = true;
             button.textContent = 'Checking...';
@@ -390,8 +512,7 @@
                         'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
                     },
                     body: JSON.stringify({
-                        phone_number: phoneNumber,
-                        mpesa_receipt_number: receiptNumber,
+                        identifier: identifier,
                         device_mac: document.getElementById('deviceMac').value || null
                     })
                 });

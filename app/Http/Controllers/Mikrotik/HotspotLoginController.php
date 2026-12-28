@@ -27,19 +27,12 @@ class HotspotLoginController extends Controller
         $router = $routerId > 0 ? Router::find($routerId) : null;
 
         $routerSecret = (string) ($router?->webhook_secret ?? '');
-        $globalSecret = (string) config(
-            'services.mikrotik.webhook_secret'
-        );
 
         $validRouterSecret = $routerSecret !== ''
             && $providedSecret !== ''
             && hash_equals($routerSecret, $providedSecret);
 
-        $validGlobalSecret = $globalSecret !== ''
-            && $providedSecret !== ''
-            && hash_equals($globalSecret, $providedSecret);
-
-        if (! $validRouterSecret && ! $validGlobalSecret) {
+        if (! $validRouterSecret) {
             return response()->json([
                 'message' => 'Unauthorised router notification.',
             ], 401);

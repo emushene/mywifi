@@ -5,9 +5,14 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Location;
 use App\Models\Package;
+use App\Models\Payment;
+use App\Models\Router;
+use App\Services\Mikrotik\MikrotikService;
+use App\Services\Mikrotik\RouterOnboardingService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Throwable;
 
 class PackageController extends Controller
 {
@@ -29,20 +34,24 @@ class PackageController extends Controller
         return view('admin.packages.create', compact('locations'));
     }
 
-    public function store(Request $request): RedirectResponse
-    {
+    public function store(
+        Request $request,
+        MikrotikService $mikrotik,
+        RouterOnboardingService $onboarding
+    ): RedirectResponse {
         $validated = $request->validate([
             'location_id' => ['required', 'exists:locations,id'],
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:255'],
-            'price' => ['required', 'numeric', 'min:0'],
+            'price' => ['required', 'integer', 'min:1'],
             'validity_minutes' => ['required', 'integer', 'min:1'],
             'download_speed' => ['required', 'integer', 'min:1'],
             'upload_speed' => ['required', 'integer', 'min:1'],
             'is_active' => ['required', 'boolean'],
         ]);
 
-        Package::create($validated);
+        $package = Package::create($validated);
+        $this->syncApiRoutersForPackage($package, $mikrotik, $onboarding);
 
         return redirect()
             ->route('admin.packages.index')
@@ -58,13 +67,17 @@ class PackageController extends Controller
         return view('admin.packages.edit', compact('package', 'locations'));
     }
 
-    public function update(Request $request, Package $package): RedirectResponse
-    {
+    public function update(
+        Request $request,
+        Package $package,
+        MikrotikService $mikrotik,
+        RouterOnboardingService $onboarding
+    ): RedirectResponse {
         $validated = $request->validate([
             'location_id' => ['required', 'exists:locations,id'],
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:255'],
-            'price' => ['required', 'numeric', 'min:0'],
+            'price' => ['required', 'integer', 'min:1'],
             'validity_minutes' => ['required', 'integer', 'min:1'],
             'download_speed' => ['required', 'integer', 'min:1'],
             'upload_speed' => ['required', 'integer', 'min:1'],
@@ -72,6 +85,7 @@ class PackageController extends Controller
         ]);
 
         $package->update($validated);
+        $this->syncApiRoutersForPackage($package, $mikrotik, $onboarding);
 
         return redirect()
             ->route('admin.packages.index')
@@ -80,10 +94,46 @@ class PackageController extends Controller
 
     public function destroy(Package $package): RedirectResponse
     {
+        $inUse = $package->wifiSessions()->exists()
+            || Payment::where('package_id', $package->id)->exists();
+
+        if ($inUse) {
+            return redirect()
+                ->route('admin.packages.index')
+                ->with('error', 'This package has payment or session history and cannot be deleted. Edit it and set it to inactive instead.');
+        }
+
         $package->delete();
 
         return redirect()
             ->route('admin.packages.index')
             ->with('success', 'Package deleted successfully.');
+    }
+
+    private function syncApiRoutersForPackage(
+        Package $package,
+        MikrotikService $mikrotik,
+        RouterOnboardingService $onboarding
+    ): void {
+        if (! $package->is_active) {
+            return;
+        }
+
+        $routers = Router::where('location_id', $package->location_id)
+            ->where('connection_mode', 'api')
+            ->where('is_active', true)
+            ->get();
+
+        foreach ($routers as $router) {
+            try {
+                $mikrotik->ensurePackageProfile(
+                    $router,
+                    $package,
+                    $onboarding->buildOnLoginScript($router)
+                );
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
     }
 }

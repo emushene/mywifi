@@ -28,6 +28,34 @@
         </article>
     </section>
 
+    @if(array_sum($alerts ?? []) > 0)
+        <section aria-label="Attention required" class="rounded-2xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
+            <h2 class="text-sm font-bold uppercase tracking-wider text-amber-950">Attention required</h2>
+            <div class="mt-3 flex flex-wrap gap-3 text-sm">
+                @if(($alerts['offline_routers'] ?? 0) > 0)
+                    <a class="rounded-xl border border-amber-300 bg-white px-3.5 py-2 font-semibold text-amber-950 hover:bg-amber-100" href="{{ route('admin.routers.index') }}">
+                        {{ $alerts['offline_routers'] }} offline {{ Str::plural('router', $alerts['offline_routers']) }} →
+                    </a>
+                @endif
+                @if(($alerts['failed_sessions'] ?? 0) > 0)
+                    <a class="rounded-xl border border-amber-300 bg-white px-3.5 py-2 font-semibold text-red-800 hover:bg-amber-100" href="{{ route('admin.sessions.index', ['status' => 'failed']) }}">
+                        {{ $alerts['failed_sessions'] }} failed {{ Str::plural('session', $alerts['failed_sessions']) }} →
+                    </a>
+                @endif
+                @if(($alerts['stale_expiring'] ?? 0) > 0)
+                    <a class="rounded-xl border border-amber-300 bg-white px-3.5 py-2 font-semibold text-amber-950 hover:bg-amber-100" href="{{ route('admin.sessions.index') }}">
+                        {{ $alerts['stale_expiring'] }} stale expiring {{ Str::plural('session', $alerts['stale_expiring']) }} →
+                    </a>
+                @endif
+                @if(($alerts['failed_jobs'] ?? 0) > 0)
+                    <span class="rounded-xl border border-amber-300 bg-white px-3.5 py-2 font-semibold text-red-800">
+                        {{ $alerts['failed_jobs'] }} failed queue {{ Str::plural('job', $alerts['failed_jobs']) }}
+                    </span>
+                @endif
+            </div>
+        </section>
+    @endif
+
     <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
         <div class="mb-5">
             <h2 class="text-lg font-bold text-brand-950">Manage your network</h2>

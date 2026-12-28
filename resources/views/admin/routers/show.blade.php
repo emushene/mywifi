@@ -117,6 +117,16 @@
         </section>
     </div>
 
+    @if(session('rotated_sync_command'))
+        <section class="rounded-2xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="text-sm font-bold text-amber-950">Update pull-mode sync script on this router</p>
+                <button class="rounded-lg bg-amber-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800" type="button" data-copy-text="{{ session('rotated_sync_command') }}">Copy command</button>
+            </div>
+            <pre class="mt-3 overflow-x-auto rounded-xl bg-slate-950 p-3 text-xs text-emerald-300">{{ session('rotated_sync_command') }}</pre>
+        </section>
+    @endif
+
     @if($router->last_connection_error)
         <div class="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900" role="alert">
             <p class="font-semibold">Last connection error</p>

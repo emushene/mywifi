@@ -12,12 +12,20 @@ class PaymentController extends Controller
     public function index(Request $request): View
     {
         $status = $request->query('status');
+        $search = trim((string) $request->query('q', ''));
 
         $payments = Payment::with(['location', 'package', 'wifiSession'])
             ->when(
                 in_array($status, ['pending', 'paid', 'failed'], true),
                 fn ($query) => $query->where('status', $status)
             )
+            ->when($search !== '', function ($query) use ($search): void {
+                $query->where(function ($sub) use ($search): void {
+                    $sub->where('phone_number', 'like', "%{$search}%")
+                        ->orWhere('mpesa_receipt_number', 'like', "%{$search}%")
+                        ->orWhere('device_mac', 'like', "%{$search}%");
+                });
+            })
             ->latest()
             ->paginate(20)
             ->withQueryString();
@@ -31,6 +39,6 @@ class PaymentController extends Controller
             'pending_count' => Payment::where('status', 'pending')->count(),
         ];
 
-        return view('admin.payments.index', compact('payments', 'summary', 'status'));
+        return view('admin.payments.index', compact('payments', 'summary', 'status', 'search'));
     }
 }

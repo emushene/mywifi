@@ -44,6 +44,8 @@ return [
         'passkey' => env('MPESA_PASSKEY'),
 
         'callback_url' => env('MPESA_CALLBACK_URL'),
+        'callback_secret' => env('MPESA_CALLBACK_SECRET'),
+        'callback_allowed_ips' => env('MPESA_CALLBACK_ALLOWED_IPS'),
 
         'transaction_type' => env(
             'MPESA_TRANSACTION_TYPE',

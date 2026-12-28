@@ -252,6 +252,33 @@ class MikrotikService
     }
 
     /**
+     * Clear any MAC address binding on an existing HotSpot user account.
+     */
+    public function clearHotspotUserMac(
+        Router $router,
+        string $username
+    ): bool {
+        $client = $this->connect($router);
+
+        $search = new Query('/ip/hotspot/user/print');
+        $search->where('name', $username);
+
+        $users = $client->query($search)->read();
+
+        if (empty($users) || empty($users[0]['.id'])) {
+            return false;
+        }
+
+        $update = new Query('/ip/hotspot/user/set');
+        $update->equal('.id', $users[0]['.id']);
+        $update->equal('mac-address', '00:00:00:00:00:00');
+
+        $client->query($update)->read();
+
+        return true;
+    }
+
+    /**
      * Find a genuinely connected HotSpot user on the router.
      */
     public function getActiveHotspotSession(

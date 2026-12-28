@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Package;
+use App\Models\Router;
+use App\Models\RouterConfigProfile;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -10,26 +12,122 @@ class CustomerPortalController extends Controller
 {
     public function index(Request $request): View
     {
+        $routerId = $request->integer('router') ?: null;
+        $locationId = $request->integer('location') ?: null;
+
+        $router = $routerId
+            ? Router::where('is_active', true)->find($routerId)
+            : null;
+
+        if ($router && ! $locationId) {
+            $locationId = $router->location_id;
+        }
+
         $packages = Package::with('location')
             ->where('is_active', true)
-            ->whereHas('location', function ($query) {
+            ->whereHas('location', function ($query) use ($locationId): void {
                 $query->where('is_active', true);
+
+                if ($locationId) {
+                    $query->where('id', $locationId);
+                }
             })
             ->orderBy('price')
             ->get();
 
         $deviceMac = $request->query('mac');
-        $hotspotLoginUrl = $request->query('link-login-only')
+        $rawLoginUrl = $request->query('link-login-only')
             ?: $request->query('link-login')
             ?: $request->query('link_login');
-        $redirectAfterLoginUrl = $request->query('link-orig')
-            ?: $request->query('link_orig');
+        $hotspotLoginUrl = $this->sanitizeHotspotLoginUrl(
+            is_string($rawLoginUrl) ? $rawLoginUrl : null
+        );
 
-        return view('customer.portal', compact(
-            'packages',
-            'deviceMac',
-            'hotspotLoginUrl',
-            'redirectAfterLoginUrl'
-        ));
+        $rawOrigUrl = $request->query('link-orig')
+            ?: $request->query('link_orig');
+        $redirectAfterLoginUrl = $this->sanitizeRedirectUrl(
+            is_string($rawOrigUrl) ? $rawOrigUrl : null
+        );
+
+        return view('customer.portal', [
+            'packages' => $packages,
+            'deviceMac' => $deviceMac,
+            'hotspotLoginUrl' => $hotspotLoginUrl,
+            'redirectAfterLoginUrl' => $redirectAfterLoginUrl,
+            'routerId' => $router?->id,
+        ]);
+    }
+
+    private function sanitizeHotspotLoginUrl(?string $url): ?string
+    {
+        if ($url === null || trim($url) === '') {
+            return null;
+        }
+
+        $parts = parse_url(trim($url));
+
+        if (! is_array($parts)) {
+            return null;
+        }
+
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $host = strtolower((string) ($parts['host'] ?? ''));
+
+        if (! in_array($scheme, ['http', 'https'], true) || $host === '') {
+            return null;
+        }
+
+        // Allow private/RFC1918 router IPs (standard MikroTik HotSpot gateway).
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            $isPublicIp = filter_var(
+                $host,
+                FILTER_VALIDATE_IP,
+                FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
+            ) !== false;
+
+            return $isPublicIp ? null : trim($url);
+        }
+
+        // Allow configured router HotSpot DNS names or local domains.
+        if (str_ends_with($host, '.local') || str_ends_with($host, '.lan')) {
+            return trim($url);
+        }
+
+        $allowedHosts = RouterConfigProfile::query()
+            ->whereNotNull('dns_name')
+            ->pluck('dns_name')
+            ->map(fn (string $name): string => strtolower(trim($name)))
+            ->filter()
+            ->all();
+
+        $routerHosts = Router::query()
+            ->whereNotNull('hotspot_url')
+            ->pluck('hotspot_url')
+            ->map(fn (string $hotspotUrl): string => strtolower((string) parse_url($hotspotUrl, PHP_URL_HOST)))
+            ->filter()
+            ->all();
+
+        if (in_array($host, array_merge($allowedHosts, $routerHosts), true)) {
+            return trim($url);
+        }
+
+        return null;
+    }
+
+    private function sanitizeRedirectUrl(?string $url): ?string
+    {
+        if ($url === null || trim($url) === '') {
+            return null;
+        }
+
+        $parts = parse_url(trim($url));
+
+        if (! is_array($parts)) {
+            return null;
+        }
+
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+
+        return in_array($scheme, ['http', 'https'], true) ? trim($url) : null;
     }
 }

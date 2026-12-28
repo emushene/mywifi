@@ -60,12 +60,22 @@ class WifiAccessService
                 );
             }
 
-            $router = Router::where(
-                'location_id',
-                $payment->location_id
-            )
-                ->where('is_active', true)
-                ->first();
+            $router = null;
+
+            if ($payment->router_id) {
+                $router = Router::where('id', $payment->router_id)
+                    ->where('location_id', $payment->location_id)
+                    ->where('is_active', true)
+                    ->first();
+            }
+
+            if (! $router) {
+                $router = Router::where('location_id', $payment->location_id)
+                    ->where('is_active', true)
+                    ->orderByRaw("CASE WHEN vpn_status = 'connected' THEN 0 ELSE 1 END")
+                    ->orderByDesc('last_connected_at')
+                    ->first();
+            }
 
             if (! $router) {
                 throw new RuntimeException(

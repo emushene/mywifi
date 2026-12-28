@@ -8,6 +8,8 @@ use App\Models\Package;
 use App\Models\Payment;
 use App\Models\Router;
 use App\Models\WifiSession;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
@@ -27,6 +29,13 @@ class DashboardController extends Controller
             'revenue_total' => (float) Payment::where('status', 'paid')->sum('amount'),
         ];
 
-        return view('admin.dashboard', compact('stats'));
+        $alerts = [
+            'offline_routers' => Router::where('is_active', true)->where('vpn_status', 'disconnected')->count(),
+            'failed_sessions' => WifiSession::where('status', 'failed')->count(),
+            'stale_expiring' => WifiSession::where('status', 'expiring')->where('updated_at', '<=', now()->subMinutes(2))->count(),
+            'failed_jobs' => Schema::hasTable('failed_jobs') ? DB::table('failed_jobs')->count() : 0,
+        ];
+
+        return view('admin.dashboard', compact('stats', 'alerts'));
     }
 }

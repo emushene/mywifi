@@ -11,6 +11,7 @@ class Payment extends Model
     protected $fillable = [
         'public_id',
         'location_id',
+        'router_id',
         'package_id',
         'phone_number',
         'device_mac',
@@ -37,6 +38,11 @@ class Payment extends Model
     public function location(): BelongsTo
     {
         return $this->belongsTo(Location::class);
+    }
+
+    public function router(): BelongsTo
+    {
+        return $this->belongsTo(Router::class);
     }
 
     public function package(): BelongsTo

@@ -13,6 +13,30 @@ class MpesaCallbackController extends Controller
 {
     public function handle(Request $request): JsonResponse
     {
+        $allowedIpsRaw = (string) config('services.mpesa.callback_allowed_ips', '');
+        if ($allowedIpsRaw !== '') {
+            $allowedIps = array_filter(array_map('trim', explode(',', $allowedIpsRaw)));
+            if (! empty($allowedIps) && ! in_array($request->ip(), $allowedIps, true)) {
+                Log::warning('Rejected M-Pesa callback from untrusted IP.', [
+                    'ip' => $request->ip(),
+                ]);
+
+                return response()->json(['message' => 'Forbidden'], 403);
+            }
+        }
+
+        $expectedSecret = (string) config('services.mpesa.callback_secret', '');
+        if ($expectedSecret !== '') {
+            $providedSecret = (string) ($request->query('token') ?? $request->header('X-Callback-Secret', ''));
+            if ($providedSecret === '' || ! hash_equals($expectedSecret, $providedSecret)) {
+                Log::warning('Rejected M-Pesa callback with invalid secret.', [
+                    'ip' => $request->ip(),
+                ]);
+
+                return response()->json(['message' => 'Unauthorized'], 401);
+            }
+        }
+
         $callback = $request->input('Body.stkCallback');
 
         if (! is_array($callback)) {

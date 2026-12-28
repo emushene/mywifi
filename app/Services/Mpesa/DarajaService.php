@@ -2,6 +2,7 @@
 
 namespace App\Services\Mpesa;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -16,7 +17,7 @@ class DarajaService
     }
 
     /**
-     * Obtain an OAuth access token from Safaricom.
+     * Obtain an OAuth access token from Safaricom (cached for 50 minutes).
      */
     public function getAccessToken(): string
     {
@@ -29,33 +30,37 @@ class DarajaService
             );
         }
 
-        $response = Http::withBasicAuth($key, $secret)
-            ->acceptJson()
-            ->timeout(20)
-            ->get($this->baseUrl().'/oauth/v1/generate', [
-                'grant_type' => 'client_credentials',
-            ]);
+        $cacheKey = 'daraja_oauth_token_'.md5($this->baseUrl().'|'.$key);
 
-        if (! $response->successful()) {
-            Log::error('Daraja OAuth request failed.', [
-                'status' => $response->status(),
-                'response' => $response->json(),
-            ]);
+        return Cache::remember($cacheKey, now()->addMinutes(50), function () use ($key, $secret): string {
+            $response = Http::withBasicAuth($key, $secret)
+                ->acceptJson()
+                ->timeout(20)
+                ->get($this->baseUrl().'/oauth/v1/generate', [
+                    'grant_type' => 'client_credentials',
+                ]);
 
-            throw new RuntimeException(
-                'Unable to authenticate with Safaricom Daraja.'
-            );
-        }
+            if (! $response->successful()) {
+                Log::error('Daraja OAuth request failed.', [
+                    'status' => $response->status(),
+                    'response' => $response->json(),
+                ]);
 
-        $token = $response->json('access_token');
+                throw new RuntimeException(
+                    'Unable to authenticate with Safaricom Daraja.'
+                );
+            }
 
-        if (! $token) {
-            throw new RuntimeException(
-                'Safaricom did not return an access token.'
-            );
-        }
+            $token = $response->json('access_token');
 
-        return $token;
+            if (! $token) {
+                throw new RuntimeException(
+                    'Safaricom did not return an access token.'
+                );
+            }
+
+            return $token;
+        });
     }
 
     /**
@@ -131,6 +136,52 @@ class DarajaService
         }
 
         return $result;
+    }
+
+    /**
+     * Query the status of an existing M-Pesa STK Push transaction.
+     *
+     * @return array<string, mixed>
+     */
+    public function stkPushQuery(string $checkoutRequestId): array
+    {
+        $shortcode = config('services.mpesa.shortcode');
+        $passkey = config('services.mpesa.passkey');
+
+        if (! $shortcode || ! $passkey) {
+            throw new RuntimeException(
+                'M-Pesa shortcode or passkey is missing.'
+            );
+        }
+
+        $timestamp = now('Africa/Nairobi')->format('YmdHis');
+        $password = base64_encode($shortcode.$passkey.$timestamp);
+        $token = $this->getAccessToken();
+
+        $response = Http::withToken($token)
+            ->acceptJson()
+            ->timeout(20)
+            ->post(
+                $this->baseUrl().'/mpesa/stkpushquery/v1/query',
+                [
+                    'BusinessShortCode' => $shortcode,
+                    'Password' => $password,
+                    'Timestamp' => $timestamp,
+                    'CheckoutRequestID' => $checkoutRequestId,
+                ]
+            );
+
+        if (! $response->successful()) {
+            Log::warning('Daraja STK Push query failed.', [
+                'checkout_request_id' => $checkoutRequestId,
+                'status' => $response->status(),
+                'response' => $response->json(),
+            ]);
+
+            throw new RuntimeException('Unable to query STK Push status.');
+        }
+
+        return $response->json() ?? [];
     }
 
     /**

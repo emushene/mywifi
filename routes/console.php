@@ -15,3 +15,11 @@ Schedule::command('wifi:expire-sessions')
 Schedule::command('routers:check-health')
     ->everyFiveMinutes()
     ->withoutOverlapping();
+
+Schedule::command('payments:verify-pending')
+    ->everyTwoMinutes()
+    ->withoutOverlapping();
+
+Schedule::command('app:prune-stale')
+    ->daily()
+    ->withoutOverlapping();

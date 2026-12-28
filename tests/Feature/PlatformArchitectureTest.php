@@ -15,6 +15,7 @@ use App\Services\Mikrotik\MikrotikService;
 use App\Services\Mikrotik\RouterConnectionService;
 use App\Services\Mikrotik\RouterProvisioningService;
 use App\Services\Mikrotik\WifiAccessService;
+use App\Services\Mpesa\DarajaService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Queue;
@@ -409,52 +410,52 @@ class PlatformArchitectureTest extends TestCase
             'expires_at' => now()->addHours(5),
         ]);
 
-        // Phone and receipt together with the matching MAC allow reconnect
+        // Phone + matching MAC allows reconnect
         $this->postJson(route('payments.reconnect'), [
-            'phone_number' => '0702245943',
-            'mpesa_receipt_number' => 'uln5g7t9yg',
+            'identifier' => '0702245943',
             'device_mac' => 'AA:BB:CC:11:22:33',
         ])->assertOk()
             ->assertJsonPath('status', 'found')
             ->assertJsonPath('wifi_session.username', 'mwrecon123');
 
-        // Phone-only lookup is rejected
+        // Receipt + matching MAC allows reconnect
         $this->postJson(route('payments.reconnect'), [
-            'phone_number' => '0702245943',
-            'device_mac' => 'AA:BB:CC:11:22:33',
-        ])->assertStatus(422);
+            'identifier' => 'uln5g7t9yg',
+            'device_mac' => 'aa:bb:cc:11:22:33',
+        ])->assertOk()
+            ->assertJsonPath('status', 'found')
+            ->assertJsonPath('wifi_session.username', 'mwrecon123');
 
-        // Receipt-only lookup is rejected
+        // Incorrect identifier is rejected with a uniform 404
         $this->postJson(route('payments.reconnect'), [
-            'mpesa_receipt_number' => 'ULN5G7T9YG',
-            'device_mac' => 'AA:BB:CC:11:22:33',
-        ])->assertStatus(422);
-
-        // Incorrect payment details are rejected with a uniform 404
-        $this->postJson(route('payments.reconnect'), [
-            'phone_number' => '0702245943',
-            'mpesa_receipt_number' => 'NOTTHERE',
+            'identifier' => 'NOTTHERE',
             'device_mac' => 'AA:BB:CC:11:22:33',
         ])->assertNotFound();
 
-        // A missing MAC is rejected with a uniform 404
+        // A missing MAC is rejected with a uniform 404 (both phone and receipt)
         $this->postJson(route('payments.reconnect'), [
-            'phone_number' => '0702245943',
-            'mpesa_receipt_number' => 'ULN5G7T9YG',
+            'identifier' => '0702245943',
         ])->assertNotFound();
 
-        // A different MAC is rejected with a uniform 404
         $this->postJson(route('payments.reconnect'), [
-            'phone_number' => '0702245943',
-            'mpesa_receipt_number' => 'ULN5G7T9YG',
+            'identifier' => 'ULN5G7T9YG',
+        ])->assertNotFound();
+
+        // A different MAC is rejected with a uniform 404 (both phone and receipt)
+        $this->postJson(route('payments.reconnect'), [
+            'identifier' => '0702245943',
+            'device_mac' => 'FF:EE:DD:00:00:01',
+        ])->assertNotFound();
+
+        $this->postJson(route('payments.reconnect'), [
+            'identifier' => 'ULN5G7T9YG',
             'device_mac' => 'FF:EE:DD:00:00:01',
         ])->assertNotFound();
 
         // Phone and receipt lookups cannot retrieve credentials for an unbound session
         $session->update(['device_mac' => null]);
         $this->postJson(route('payments.reconnect'), [
-            'phone_number' => '0702245943',
-            'mpesa_receipt_number' => 'ULN5G7T9YG',
+            'identifier' => '0702245943',
             'device_mac' => 'AA:BB:CC:11:22:33',
         ])->assertNotFound();
         $session->update(['device_mac' => 'AA:BB:CC:11:22:33']);
@@ -507,8 +508,7 @@ class PlatformArchitectureTest extends TestCase
         // Expired session returns 404
         $session->update(['status' => 'expired', 'expires_at' => now()->subMinute()]);
         $this->postJson(route('payments.reconnect'), [
-            'phone_number' => '0702245943',
-            'mpesa_receipt_number' => 'ULN5G7T9YG',
+            'identifier' => 'ULN5G7T9YG',
             'device_mac' => 'AA:BB:CC:11:22:33',
         ])->assertNotFound();
     }
@@ -524,5 +524,320 @@ class PlatformArchitectureTest extends TestCase
         $this->assertSame('1 week', (new Package(['validity_minutes' => 10080]))->formattedValidity());
         $this->assertSame('2 weeks', (new Package(['validity_minutes' => 20160]))->formattedValidity());
         $this->assertSame('1 week 2 days', (new Package(['validity_minutes' => 12960]))->formattedValidity());
+    }
+
+    public function test_customer_portal_sanitizes_untrusted_hotspot_login_url_and_scopes_by_router(): void
+    {
+        $locationA = $this->createLocation();
+        $locationB = Location::create([
+            'name' => 'Westlands Hub',
+            'code' => 'WST-02',
+            'is_active' => true,
+        ]);
+
+        Package::create([
+            'location_id' => $locationA->id,
+            'name' => 'Kilimani Plan',
+            'price' => 25,
+            'validity_minutes' => 60,
+            'download_speed' => 10,
+            'upload_speed' => 5,
+            'is_active' => true,
+        ]);
+
+        Package::create([
+            'location_id' => $locationB->id,
+            'name' => 'Westlands Plan',
+            'price' => 30,
+            'validity_minutes' => 60,
+            'download_speed' => 10,
+            'upload_speed' => 5,
+            'is_active' => true,
+        ]);
+
+        $router = Router::create([
+            'location_id' => $locationA->id,
+            'connection_mode' => 'pull',
+            'vpn_status' => 'connected',
+            'name' => 'Kilimani GW',
+            'host' => 'cgnat-pull',
+            'api_port' => 8729,
+            'username' => 'pull-agent',
+            'password' => 'secret',
+            'use_ssl' => true,
+            'is_active' => true,
+            'onboarding_status' => 'onboarded',
+        ]);
+
+        $response = $this->get(route('customer.portal', [
+            'router' => $router->id,
+            'link-login-only' => 'https://evil.example.com/phish',
+        ]));
+
+        $response->assertOk()
+            ->assertSee('Kilimani Plan')
+            ->assertDontSee('Westlands Plan')
+            ->assertDontSee('evil.example.com');
+
+        $trusted = $this->get(route('customer.portal', [
+            'router' => $router->id,
+            'link-login-only' => 'http://10.10.0.1/login',
+        ]));
+
+        $trusted->assertOk()
+            ->assertSee('10.10.0.1');
+    }
+
+    public function test_stk_push_prevents_duplicate_pending_payment_and_active_device_charge(): void
+    {
+        $location = $this->createLocation();
+        $package = Package::create([
+            'location_id' => $location->id,
+            'name' => '1 Hour Pass',
+            'price' => 25,
+            'validity_minutes' => 60,
+            'download_speed' => 10,
+            'upload_speed' => 5,
+            'is_active' => true,
+        ]);
+
+        Payment::create([
+            'public_id' => '88888888-8888-8888-8888-888888888888',
+            'location_id' => $location->id,
+            'package_id' => $package->id,
+            'phone_number' => '254712345678',
+            'amount' => 25,
+            'currency' => 'KES',
+            'provider' => 'mpesa',
+            'status' => 'pending',
+        ]);
+
+        $this->postJson(route('payments.stk-push'), [
+            'package_id' => $package->id,
+            'phone_number' => '0712345678',
+        ])->assertStatus(429);
+
+        $paid = Payment::create([
+            'public_id' => '99999999-9999-9999-9999-999999999999',
+            'location_id' => $location->id,
+            'package_id' => $package->id,
+            'phone_number' => '254700000001',
+            'device_mac' => 'AA:BB:CC:DD:EE:01',
+            'amount' => 25,
+            'currency' => 'KES',
+            'provider' => 'mpesa',
+            'status' => 'paid',
+        ]);
+
+        WifiSession::create([
+            'payment_id' => $paid->id,
+            'package_id' => $package->id,
+            'phone_number' => '254700000001',
+            'device_mac' => 'AA:BB:CC:DD:EE:01',
+            'hotspot_username' => 'mwactive001',
+            'hotspot_password' => 'pass',
+            'status' => 'active',
+            'started_at' => now(),
+            'expires_at' => now()->addMinutes(30),
+        ]);
+
+        $this->postJson(route('payments.stk-push'), [
+            'package_id' => $package->id,
+            'phone_number' => '0700000001',
+            'device_mac' => 'aa:bb:cc:dd:ee:01',
+        ])->assertStatus(422);
+    }
+
+    public function test_verify_pending_payments_command_confirms_missed_callbacks(): void
+    {
+        Queue::fake();
+
+        $location = $this->createLocation();
+        $package = Package::create([
+            'location_id' => $location->id,
+            'name' => '1 Hour Pass',
+            'price' => 25,
+            'validity_minutes' => 60,
+            'download_speed' => 10,
+            'upload_speed' => 5,
+            'is_active' => true,
+        ]);
+
+        $payment = Payment::create([
+            'public_id' => 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            'location_id' => $location->id,
+            'package_id' => $package->id,
+            'phone_number' => '254712345678',
+            'amount' => 25,
+            'currency' => 'KES',
+            'provider' => 'mpesa',
+            'status' => 'pending',
+            'checkout_request_id' => 'ws_CO_missed_callback',
+        ]);
+
+        Payment::whereKey($payment->id)->update([
+            'created_at' => now()->subMinutes(5),
+        ]);
+
+        $this->mock(DarajaService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('stkPushQuery')
+                ->once()
+                ->with('ws_CO_missed_callback')
+                ->andReturn([
+                    'ResponseCode' => '0',
+                    'ResultCode' => '0',
+                    'ResultDesc' => 'The service request is processed successfully.',
+                ]);
+        });
+
+        $this->artisan('payments:verify-pending')->assertSuccessful();
+
+        $this->assertSame('paid', $payment->fresh()->status);
+        Queue::assertPushed(ProvisionWifiAccessJob::class, fn (ProvisionWifiAccessJob $job) => $job->paymentId === $payment->id);
+    }
+
+    public function test_admin_can_reset_device_mac_on_session(): void
+    {
+        $admin = $this->createAdmin();
+        $location = $this->createLocation();
+        $package = Package::create([
+            'location_id' => $location->id,
+            'name' => 'Weekly',
+            'price' => 300,
+            'validity_minutes' => 10080,
+            'download_speed' => 10,
+            'upload_speed' => 5,
+            'is_active' => true,
+        ]);
+
+        $router = Router::create([
+            'location_id' => $location->id,
+            'connection_mode' => 'api',
+            'vpn_status' => 'connected',
+            'name' => 'Main GW',
+            'host' => '10.99.0.5',
+            'api_port' => 8728,
+            'username' => 'devices_api',
+            'password' => 'secret',
+            'use_ssl' => false,
+            'is_active' => true,
+            'onboarding_status' => 'onboarded',
+        ]);
+
+        $payment = Payment::create([
+            'public_id' => 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+            'location_id' => $location->id,
+            'package_id' => $package->id,
+            'phone_number' => '254700112233',
+            'device_mac' => 'AA:BB:CC:11:22:33',
+            'amount' => 300,
+            'currency' => 'KES',
+            'provider' => 'mpesa',
+            'status' => 'paid',
+        ]);
+
+        $session = WifiSession::create([
+            'payment_id' => $payment->id,
+            'router_id' => $router->id,
+            'package_id' => $package->id,
+            'phone_number' => '254700112233',
+            'device_mac' => 'AA:BB:CC:11:22:33',
+            'router_ip' => '10.99.0.5',
+            'hotspot_username' => 'mwresetmac1',
+            'hotspot_password' => 'secret-pass',
+            'status' => 'active',
+            'started_at' => now(),
+            'expires_at' => now()->addHour(),
+        ]);
+
+        $this->mock(MikrotikService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('clearHotspotUserMac')
+                ->once()
+                ->andReturn(true);
+        });
+
+        $this->actingAs($admin)
+            ->post(route('admin.sessions.reset-mac', $session))
+            ->assertRedirect(route('admin.sessions.index'));
+
+        $this->assertNull($session->fresh()->device_mac);
+        $this->assertFalse((bool) ($session->fresh()->metadata['mac_locked_on_router'] ?? true));
+    }
+
+    public function test_package_requires_whole_ksh_price_and_blocks_delete_with_history(): void
+    {
+        $admin = $this->createAdmin();
+        $location = $this->createLocation();
+
+        $this->actingAs($admin)->post(route('admin.packages.store'), [
+            'location_id' => $location->id,
+            'name' => 'Fractional Pass',
+            'price' => '25.50',
+            'validity_minutes' => 60,
+            'download_speed' => 5,
+            'upload_speed' => 2,
+            'is_active' => '1',
+        ])->assertSessionHasErrors('price');
+
+        $package = Package::create([
+            'location_id' => $location->id,
+            'name' => '1 Hour Pass',
+            'price' => 25,
+            'validity_minutes' => 60,
+            'download_speed' => 5,
+            'upload_speed' => 2,
+            'is_active' => true,
+        ]);
+
+        Payment::create([
+            'public_id' => 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+            'location_id' => $location->id,
+            'package_id' => $package->id,
+            'phone_number' => '254712345678',
+            'amount' => 25,
+            'currency' => 'KES',
+            'provider' => 'mpesa',
+            'status' => 'paid',
+        ]);
+
+        $this->actingAs($admin)
+            ->delete(route('admin.packages.destroy', $package))
+            ->assertRedirect(route('admin.packages.index'))
+            ->assertSessionHas('error');
+
+        $this->assertNotNull(Package::find($package->id));
+    }
+
+    public function test_prune_stale_records_command_cleans_abandoned_payments(): void
+    {
+        $location = $this->createLocation();
+        $package = Package::create([
+            'location_id' => $location->id,
+            'name' => '1 Hour Pass',
+            'price' => 25,
+            'validity_minutes' => 60,
+            'download_speed' => 5,
+            'upload_speed' => 2,
+            'is_active' => true,
+        ]);
+
+        $oldPending = Payment::create([
+            'public_id' => 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+            'location_id' => $location->id,
+            'package_id' => $package->id,
+            'phone_number' => '254712345678',
+            'amount' => 25,
+            'currency' => 'KES',
+            'provider' => 'mpesa',
+            'status' => 'pending',
+        ]);
+
+        Payment::whereKey($oldPending->id)->update([
+            'created_at' => now()->subHours(25),
+        ]);
+
+        $this->artisan('app:prune-stale')->assertSuccessful();
+
+        $this->assertSame('failed', $oldPending->fresh()->status);
     }
 }

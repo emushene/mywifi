@@ -9,6 +9,7 @@ use App\Models\RouterOnboardingToken;
 use App\Models\WifiSession;
 use App\Services\Mikrotik\MikrotikService;
 use App\Services\Mikrotik\RouterOnboardingService;
+use App\Services\Mikrotik\RouterProvisioningService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -140,6 +141,7 @@ class MikrotikPullController extends Controller
         Request $request,
         string $token,
         RouterOnboardingService $onboarding,
+        RouterProvisioningService $provisioning,
         MikrotikService $mikrotik
     ): Response {
         $record = RouterOnboardingToken::where('token', $token)
@@ -176,22 +178,35 @@ class MikrotikPullController extends Controller
             '# MyWiFi Pull Sync',
         ];
 
-        $packages = Package::where('location_id', $router->location_id)
-            ->where('is_active', true)
-            ->get();
+        $profile = $provisioning->ensureProfile($router);
+        $desiredHash = $provisioning->computeDesiredHash($router);
 
-        $onLoginScript = str_replace(
-            ['\\', '"'],
-            ['\\\\', '\\"'],
-            $onboarding->buildOnLoginScript($router)
-        );
+        if ($profile->applied_config_hash !== $desiredHash) {
+            $packages = Package::where('location_id', $router->location_id)
+                ->where('is_active', true)
+                ->get();
 
-        foreach ($packages as $package) {
-            $profileName = 'mywifi-package-'.$package->id;
-            $rateLimit = $package->upload_speed.'M/'.$package->download_speed.'M';
-            $sessionTimeout = $mikrotik->formatRouterOsDuration($package->validity_minutes);
+            $onLoginScript = str_replace(
+                ['\\', '"'],
+                ['\\\\', '\\"'],
+                $onboarding->buildOnLoginScript($router)
+            );
 
-            $lines[] = ":if ([:len [/ip hotspot user profile find name=\"{$profileName}\"]] = 0) do={ /ip hotspot user profile add name=\"{$profileName}\" rate-limit=\"{$rateLimit}\" shared-users=1 session-timeout=\"{$sessionTimeout}\" on-login=\"{$onLoginScript}\" } else={ /ip hotspot user profile set [find name=\"{$profileName}\"] rate-limit=\"{$rateLimit}\" shared-users=1 session-timeout=\"{$sessionTimeout}\" on-login=\"{$onLoginScript}\" }";
+            foreach ($packages as $package) {
+                $profileName = 'mywifi-package-'.$package->id;
+                $rateLimit = $package->upload_speed.'M/'.$package->download_speed.'M';
+                $sessionTimeout = $mikrotik->formatRouterOsDuration($package->validity_minutes);
+
+                $lines[] = ":if ([:len [/ip hotspot user profile find name=\"{$profileName}\"]] = 0) do={ /ip hotspot user profile add name=\"{$profileName}\" rate-limit=\"{$rateLimit}\" shared-users=1 session-timeout=\"{$sessionTimeout}\" on-login=\"{$onLoginScript}\" } else={ /ip hotspot user profile set [find name=\"{$profileName}\"] rate-limit=\"{$rateLimit}\" shared-users=1 session-timeout=\"{$sessionTimeout}\" on-login=\"{$onLoginScript}\" }";
+            }
+
+            $profile->update([
+                'desired_config_hash' => $desiredHash,
+                'applied_config_hash' => $desiredHash,
+                'last_apply_status' => 'synced',
+                'last_applied_at' => now(),
+                'last_apply_error' => null,
+            ]);
         }
 
         DB::transaction(function () use ($router, $mikrotik, &$lines): void {
@@ -236,13 +251,25 @@ class MikrotikPullController extends Controller
                 ]);
             }
 
-            $toBindMac = WifiSession::where('router_id', $router->id)
+            $toBindMac = WifiSession::with('package')
+                ->where('router_id', $router->id)
                 ->where('status', 'active')
-                ->whereNotNull('device_mac')
                 ->lockForUpdate()
                 ->get();
 
             foreach ($toBindMac as $session) {
+                if ($session->expires_at === null && $session->package && $session->package->validity_minutes > 0) {
+                    $startedAt = $session->started_at ?? now();
+                    $session->update([
+                        'started_at' => $startedAt,
+                        'expires_at' => $startedAt->copy()->addMinutes($session->package->validity_minutes),
+                    ]);
+                }
+
+                if ($session->device_mac === null) {
+                    continue;
+                }
+
                 $metadata = $session->metadata ?? [];
                 if (! empty($metadata['mac_locked_on_router'])) {
                     continue;

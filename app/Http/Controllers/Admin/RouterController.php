@@ -261,12 +261,29 @@ class RouterController extends Controller
 
     public function regenerateSecret(Router $router): RedirectResponse
     {
+        $newSecret = Str::random(40);
         $router->update([
-            'webhook_secret' => Str::random(40),
+            'webhook_secret' => $newSecret,
         ]);
 
-        return redirect()
-            ->route('admin.routers.show', $router)
+        $redirect = redirect()
+            ->route('admin.routers.show', $router);
+
+        if ($router->isPullMode()) {
+            $token = RouterOnboardingToken::where('router_id', $router->id)->latest()->first();
+            if ($token) {
+                $syncUrl = route('mikrotik.sync', ['token' => $token->token]);
+                $mode = str_starts_with($syncUrl, 'https://') ? 'https' : 'http';
+                $syncScriptBody = "/tool fetch mode={$mode} url=\\\"{$syncUrl}\\\" http-header-field=\\\"X-Router-Secret: {$newSecret}\\\" dst-path=mywifi-sync.rsc; :delay 1s; :if ([:len [/file find name=\\\"mywifi-sync.rsc\\\"]] > 0) do={ /import mywifi-sync.rsc; /file remove mywifi-sync.rsc }";
+                $command = "/system script set [find name=\"mywifi-sync\"] source=\"{$syncScriptBody}\"";
+
+                return $redirect
+                    ->with('rotated_sync_command', $command)
+                    ->with('success', 'Webhook secret rotated. Paste the updated sync command below into your pull-mode router.');
+            }
+        }
+
+        return $redirect
             ->with('success', 'Webhook secret rotated. Re-provision the router to update its HotSpot profiles.');
     }
 }

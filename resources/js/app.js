@@ -82,3 +82,53 @@ if (pricingCalculator) {
         updatePricing();
     }
 }
+
+document.addEventListener('click', async (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) {
+        return;
+    }
+
+    const copyBtn = target.closest('[data-copy-text]');
+    if (copyBtn instanceof HTMLElement) {
+        const text = copyBtn.getAttribute('data-copy-text') || '';
+        if (!text) {
+            return;
+        }
+
+        try {
+            await navigator.clipboard.writeText(text);
+            const original = copyBtn.dataset.originalText || copyBtn.textContent || 'Copy';
+            copyBtn.dataset.originalText = original;
+            copyBtn.textContent = 'Copied!';
+            setTimeout(() => {
+                copyBtn.textContent = original;
+            }, 1500);
+        } catch {
+            // Clipboard unavailable in restricted webview.
+        }
+        return;
+    }
+
+    const confirmTrigger = target.closest('[data-inline-confirm]');
+    if (confirmTrigger instanceof HTMLElement) {
+        const form = confirmTrigger.closest('form');
+        const box = form?.querySelector('[data-confirm-box]');
+        if (box instanceof HTMLElement) {
+            confirmTrigger.classList.add('hidden');
+            box.classList.remove('hidden');
+        }
+        return;
+    }
+
+    const cancelTrigger = target.closest('[data-confirm-cancel]');
+    if (cancelTrigger instanceof HTMLElement) {
+        const form = cancelTrigger.closest('form');
+        const trigger = form?.querySelector('[data-inline-confirm]');
+        const box = form?.querySelector('[data-confirm-box]');
+        if (trigger instanceof HTMLElement && box instanceof HTMLElement) {
+            box.classList.add('hidden');
+            trigger.classList.remove('hidden');
+        }
+    }
+});
