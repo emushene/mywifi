@@ -8,7 +8,7 @@ use App\Models\Router;
 use App\Models\RouterOnboardingToken;
 use App\Models\WifiSession;
 use App\Services\Mikrotik\MikrotikService;
-use App\Services\Mikrotik\RouterOnboardingServic
+use App\Services\Mikrotik\RouterOnboardingService;
 use App\Services\Mikrotik\RouterProvisioningService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
