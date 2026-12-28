@@ -65,7 +65,7 @@ class MikrotikPullController extends Controller
         ];
 
         return response(
-            implode("\n", $lines) . "\n",
+            implode("\n", $lines)."\n",
             200,
             ['Content-Type' => 'text/plain; charset=utf-8']
         );
@@ -193,8 +193,8 @@ class MikrotikPullController extends Controller
             );
 
             foreach ($packages as $package) {
-                $profileName = 'mywifi-package-' . $package->id;
-                $rateLimit = $package->upload_speed . 'M/' . $package->download_speed . 'M';
+                $profileName = 'mywifi-package-'.$package->id;
+                $rateLimit = $package->upload_speed.'M/'.$package->download_speed.'M';
                 $sessionTimeout = $mikrotik->formatRouterOsDuration($package->validity_minutes);
 
                 $lines[] = ":if ([:len [/ip hotspot user profile find name=\"{$profileName}\"]] = 0) do={ /ip hotspot user profile add name=\"{$profileName}\" rate-limit=\"{$rateLimit}\" shared-users=1 session-timeout={$sessionTimeout} on-login=\"{$onLoginScript}\" } else={ /ip hotspot user profile set [find name=\"{$profileName}\"] rate-limit=\"{$rateLimit}\" shared-users=1 session-timeout={$sessionTimeout} on-login=\"{$onLoginScript}\" }";
@@ -219,7 +219,7 @@ class MikrotikPullController extends Controller
             foreach ($toProvision as $session) {
                 $username = $this->escapeRscString($session->hotspot_username);
                 $password = $this->escapeRscString((string) $session->hotspot_password);
-                $profile = 'mywifi-package-' . $session->package_id;
+                $profile = 'mywifi-package-'.$session->package_id;
                 $limitUptime = $session->package
                     ? $mikrotik->formatRouterOsDuration($session->package->validity_minutes)
                     : null;
@@ -317,7 +317,7 @@ class MikrotikPullController extends Controller
         });
 
         return response(
-            implode("\n", $lines) . "\n",
+            implode("\n", $lines)."\n",
             200,
             ['Content-Type' => 'text/plain; charset=utf-8']
         );
