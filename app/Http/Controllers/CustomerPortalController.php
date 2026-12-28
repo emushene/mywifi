@@ -111,6 +111,12 @@ class CustomerPortalController extends Controller
             return trim($url);
         }
 
+        // Allow standard MikroTik HotSpot /login endpoints even when a custom public dns-name is used.
+        $path = strtolower((string) ($parts['path'] ?? ''));
+        if ($path === '/login') {
+            return trim($url);
+        }
+
         return null;
     }
 

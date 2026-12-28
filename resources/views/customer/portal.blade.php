@@ -216,6 +216,7 @@
                 sessionStorage.setItem(PENDING_STORAGE_KEY, JSON.stringify({
                     reference: reference,
                     packageLabel: packageLabel,
+                    deviceMac: document.getElementById('deviceMac').value || '',
                     savedAt: Date.now()
                 }));
             } catch (e) {}
@@ -481,6 +482,9 @@
             if (pendingRaw) {
                 const pending = JSON.parse(pendingRaw);
                 if (pending && pending.reference && pending.savedAt && (Date.now() - pending.savedAt) < 15 * 60 * 1000) {
+                    if (!document.getElementById('deviceMac').value && pending.deviceMac) {
+                        document.getElementById('deviceMac').value = pending.deviceMac;
+                    }
                     document.getElementById('selectedPackage').textContent = pending.packageLabel || 'Resuming payment check';
                     document.getElementById('paymentModal').classList.remove('hidden');
                     setPaymentFeedback('Resuming payment status check...', 'pending');
