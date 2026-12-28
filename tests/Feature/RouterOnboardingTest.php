@@ -433,8 +433,15 @@ class RouterOnboardingTest extends TestCase
         $syncResponse->assertOk();
         $syncResponse->assertSee('mywifi-package-'.$package->id, false);
         $syncResponse->assertSee('session-timeout=02:00:00', false);
+        $syncResponse->assertSee(route('mikrotik.portal-html', ['token' => $token->token]), false);
         $syncResponse->assertSee('/ip hotspot user add name="mwcgnatuser1"', false);
         $syncResponse->assertSee('limit-uptime=02:00:00', false);
+
+        $portalHtmlResponse = $this->get(route('mikrotik.portal-html', ['token' => $token->token]), [
+            'X-Router-Secret' => 'cgnat-secret-456',
+        ]);
+        $portalHtmlResponse->assertOk();
+        $portalHtmlResponse->assertSee('error=$(error-esc)', false);
 
         $session->refresh();
         $this->assertSame('provisioned', $session->status);

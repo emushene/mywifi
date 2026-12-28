@@ -68,6 +68,7 @@ class RouterProvisioningService
             'dns_name' => $profile->dns_name,
             'portal_url' => $profile->portal_url ?: route('customer.portal'),
             'app_host' => $this->onboarding->appHost(),
+            'portal_html_hash' => hash('sha256', $this->generateCaptivePortalHtml($router)),
             'packages' => $packages,
         ];
     }
@@ -98,7 +99,7 @@ class RouterProvisioningService
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Redirecting to Wi-Fi Portal...</title>
-    <meta http-equiv="refresh" content="0; url={$portalUrl}?router={$router->id}&amp;mac=\$(mac)&amp;ip=\$(ip)&amp;link-login-only=\$(link-login-only-esc)&amp;link-orig=\$(link-orig-esc)">
+    <meta http-equiv="refresh" content="0; url={$portalUrl}?router={$router->id}&amp;mac=\$(mac)&amp;ip=\$(ip)&amp;error=\$(error-esc)&amp;link-login-only=\$(link-login-only-esc)&amp;link-orig=\$(link-orig-esc)">
 </head>
 <body style="font-family: sans-serif; text-align: center; padding: 3rem;">
     <p>Redirecting to the MyWiFi payment portal...</p>
@@ -106,6 +107,7 @@ class RouterProvisioningService
         <input type="hidden" name="router" value="{$router->id}">
         <input type="hidden" name="mac" value="\$(mac)">
         <input type="hidden" name="ip" value="\$(ip)">
+        <input type="hidden" name="error" value="\$(error)">
         <input type="hidden" name="link-login-only" value="\$(link-login-only)">
         <input type="hidden" name="link-orig" value="\$(link-orig)">
         <noscript><button type="submit">Continue to Wi-Fi Portal</button></noscript>

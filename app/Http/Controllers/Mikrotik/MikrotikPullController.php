@@ -206,6 +206,11 @@ class MikrotikPullController extends Controller
                 $lines[] = ":if ([:len [/ip hotspot user profile find name=\"{$profileName}\"]] = 0) do={ /ip hotspot user profile add name=\"{$profileName}\" rate-limit=\"{$rateLimit}\" shared-users=1 session-timeout={$sessionTimeout} on-login=\"{$onLoginScript}\" } else={ /ip hotspot user profile set [find name=\"{$profileName}\"] rate-limit=\"{$rateLimit}\" shared-users=1 session-timeout={$sessionTimeout} on-login=\"{$onLoginScript}\" }";
             }
 
+            $portalHtmlUrl = route('mikrotik.portal-html', ['token' => $token]);
+            $fetchMode = str_starts_with($portalHtmlUrl, 'https://') ? 'https' : 'http';
+            $escapedSecret = $this->escapeRscString($expectedSecret);
+            $lines[] = ":if ([:len [/ip hotspot find]] > 0) do={ :local hsProf [/ip hotspot get ([/ip hotspot find]->0) profile]; :local hsDir [/ip hotspot profile get [find name=\$hsProf] html-directory]; /tool fetch mode={$fetchMode} url=\"{$portalHtmlUrl}\" http-header-field=\"X-Router-Secret: {$escapedSecret}\" dst-path=(\$hsDir . \"/login.html\") }";
+
             $profile->update([
                 'desired_config_hash' => $desiredHash,
                 'applied_config_hash' => $desiredHash,
@@ -363,6 +368,47 @@ class MikrotikPullController extends Controller
             implode("\n", $lines)."\n",
             200,
             ['Content-Type' => 'text/plain; charset=utf-8']
+        );
+    }
+
+    public function portalHtml(
+        Request $request,
+        string $token,
+        RouterProvisioningService $provisioning
+    ): Response {
+        $record = RouterOnboardingToken::where('token', $token)
+            ->with('router')
+            ->first();
+
+        $router = $record?->router;
+
+        if (! $router) {
+            return response(
+                "<!-- Router not found -->\n",
+                404,
+                ['Content-Type' => 'text/html; charset=utf-8']
+            );
+        }
+
+        $providedSecret = (string) $request->header('X-Router-Secret');
+        $expectedSecret = (string) $router->webhook_secret;
+
+        if (
+            $expectedSecret === ''
+            || $providedSecret === ''
+            || ! hash_equals($expectedSecret, $providedSecret)
+        ) {
+            return response(
+                "<!-- Unauthorised -->\n",
+                401,
+                ['Content-Type' => 'text/html; charset=utf-8']
+            );
+        }
+
+        return response(
+            $provisioning->generateCaptivePortalHtml($router),
+            200,
+            ['Content-Type' => 'text/html; charset=utf-8']
         );
     }
 

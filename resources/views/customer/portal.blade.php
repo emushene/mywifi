@@ -36,9 +36,9 @@
                         <h1 class="text-xl font-bold tracking-tight sm:text-2xl">Fast Wi-Fi, instant M-Pesa</h1>
                         <p class="mt-0.5 text-xs text-white/75 sm:text-sm">Pick a plan below or reconnect your active session.</p>
                     </div>
-                    <form class="flex w-full gap-2 sm:w-auto sm:min-w-[340px]" id="reconnectForm">
+                    <form class="flex w-full flex-col gap-2 sm:w-auto sm:min-w-[340px] sm:flex-row sm:items-center" id="reconnectForm">
                         <input
-                            class="min-h-10 flex-1 rounded-xl border border-white/20 bg-white px-3 py-2 text-sm text-slate-950 placeholder:text-slate-400 focus:border-brand-100 focus:outline-none focus:ring-2 focus:ring-white/30"
+                            class="min-h-11 w-full min-w-0 rounded-xl border border-white/20 bg-white px-3 py-2 text-base text-slate-950 placeholder:text-slate-400 focus:border-brand-100 focus:outline-none focus:ring-2 focus:ring-white/30 sm:min-h-10 sm:flex-1 sm:text-sm"
                             type="text"
                             id="reconnectIdentifier"
                             name="identifier"
@@ -49,7 +49,7 @@
                             maxlength="50"
                         >
                         <button
-                            class="inline-flex min-h-10 w-full shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/20 disabled:opacity-60 sm:text-sm"
+                            class="inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/10 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/20 disabled:opacity-60 sm:min-h-10 sm:w-auto"
                             type="submit"
                             id="reconnectButton"
                         >
@@ -62,9 +62,13 @@
         </section>
 
         <div class="mx-auto max-w-5xl px-3 py-4 sm:px-6 sm:py-8" id="packages-section">
-            @if(request()->boolean('connected'))
-                <div class="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900" role="status">
-                    You are connected to Wi-Fi! You can close this window or browse normally.
+            @if(! empty($expiredNotice))
+                <div class="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950" id="expiredNoticeBanner" role="status">
+                    {{ $expiredNotice }}
+                </div>
+            @elseif(request()->boolean('connected'))
+                <div class="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900" id="connectedNoticeBanner" role="status">
+                    You are connected to Wi-Fi! <span id="sessionCountdown"></span>
                 </div>
             @endif
             @if($packages->isEmpty())
@@ -476,6 +480,37 @@
                 button.textContent = 'Pay with M-Pesa';
             }
         });
+
+        const activeExpiresAt = @js($activeExpiresAt ?? null);
+        const connectedBanner = document.getElementById('connectedNoticeBanner');
+        const countdownEl = document.getElementById('sessionCountdown');
+
+        if (connectedBanner && activeExpiresAt) {
+            const expiryMs = Date.parse(activeExpiresAt);
+            const updateCountdown = function () {
+                const remainingSec = Math.floor((expiryMs - Date.now()) / 1000);
+                if (remainingSec <= 0) {
+                    connectedBanner.className = 'mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950';
+                    connectedBanner.textContent = 'Connection time expired. Choose a package below to get back online.';
+                    return true;
+                }
+                const hrs = Math.floor(remainingSec / 3600);
+                const mins = Math.floor((remainingSec % 3600) / 60);
+                const secs = remainingSec % 60;
+                if (countdownEl) {
+                    countdownEl.textContent = 'Time remaining: ' + String(hrs).padStart(2, '0') + ':' + String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0') + '.';
+                }
+                return false;
+            };
+
+            if (!updateCountdown()) {
+                const countdownTimer = setInterval(function () {
+                    if (updateCountdown()) {
+                        clearInterval(countdownTimer);
+                    }
+                }, 1000);
+            }
+        }
 
         try {
             const pendingRaw = sessionStorage.getItem(PENDING_STORAGE_KEY);

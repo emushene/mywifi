@@ -840,4 +840,56 @@ class PlatformArchitectureTest extends TestCase
 
         $this->assertSame('failed', $oldPending->fresh()->status);
     }
+
+    public function test_customer_portal_shows_connection_time_expired_notice_for_expired_device(): void
+    {
+        $location = $this->createLocation();
+        $package = Package::create([
+            'location_id' => $location->id,
+            'name' => '1 Hour Pass',
+            'price' => 25,
+            'validity_minutes' => 60,
+            'download_speed' => 10,
+            'upload_speed' => 5,
+            'is_active' => true,
+        ]);
+
+        $payment = Payment::create([
+            'public_id' => 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
+            'location_id' => $location->id,
+            'package_id' => $package->id,
+            'phone_number' => '254712345678',
+            'device_mac' => 'AA:BB:CC:99:88:77',
+            'amount' => 25,
+            'currency' => 'KES',
+            'provider' => 'mpesa',
+            'status' => 'paid',
+        ]);
+
+        $session = WifiSession::create([
+            'payment_id' => $payment->id,
+            'package_id' => $package->id,
+            'phone_number' => '254712345678',
+            'device_mac' => 'AA:BB:CC:99:88:77',
+            'hotspot_username' => 'mwexpirednotice',
+            'hotspot_password' => 'pass',
+            'status' => 'expired',
+            'started_at' => now()->subHours(2),
+            'expires_at' => now()->subHour(),
+        ]);
+
+        $this->get(route('customer.portal', ['mac' => 'aa:bb:cc:99:88:77']))
+            ->assertOk()
+            ->assertSee('id="expiredNoticeBanner"', false)
+            ->assertSee('Connection time expired.');
+
+        $session->update([
+            'status' => 'active',
+            'expires_at' => now()->addHour(),
+        ]);
+
+        $this->get(route('customer.portal', ['mac' => 'aa:bb:cc:99:88:77']))
+            ->assertOk()
+            ->assertDontSee('id="expiredNoticeBanner"', false);
+    }
 }

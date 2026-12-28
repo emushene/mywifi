@@ -196,6 +196,12 @@ Route::get(
 )->middleware('throttle:120,1')
     ->name('mikrotik.sync');
 
+Route::get(
+    '/mikrotik/portal-html/{token}',
+    [MikrotikPullController::class, 'portalHtml']
+)->middleware('throttle:30,1')
+    ->name('mikrotik.portal-html');
+
 // Admin logout
 Route::post('/logout', [AdminLoginController::class, 'destroy'])
     ->middleware('auth')

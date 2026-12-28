@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Package;
 use App\Models\Router;
 use App\Models\RouterConfigProfile;
+use App\Models\WifiSession;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -49,12 +50,58 @@ class CustomerPortalController extends Controller
             is_string($rawOrigUrl) ? $rawOrigUrl : null
         );
 
+        $normalizedMac = is_string($deviceMac) && preg_match('/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/', trim($deviceMac)) === 1
+            ? strtoupper(trim($deviceMac))
+            : null;
+
+        $expiredNotice = null;
+        $activeExpiresAt = null;
+
+        if ($normalizedMac !== null) {
+            $activeSession = WifiSession::where('device_mac', $normalizedMac)
+                ->where(function ($query): void {
+                    $query->where(function ($active): void {
+                        $active->where('status', 'active')
+                            ->whereNotNull('expires_at')
+                            ->where('expires_at', '>', now());
+                    })->orWhere('status', 'provisioned');
+                })
+                ->latest()
+                ->first();
+
+            if ($activeSession) {
+                $activeExpiresAt = $activeSession->expires_at?->toISOString();
+            } else {
+                $recentExpired = WifiSession::where('device_mac', $normalizedMac)
+                    ->whereIn('status', ['expired', 'expiring'])
+                    ->where('updated_at', '>=', now()->subHours(24))
+                    ->latest()
+                    ->first();
+
+                if ($recentExpired) {
+                    $expiredNotice = 'Connection time expired. Choose a package below to get back online.';
+                }
+            }
+        }
+
+        $routerError = strtolower(trim((string) $request->query('error', '')));
+        if ($expiredNotice === null && $routerError !== '' && (
+            str_contains($routerError, 'uptime')
+            || str_contains($routerError, 'session')
+            || str_contains($routerError, 'expired')
+            || str_contains($routerError, 'timeout')
+        )) {
+            $expiredNotice = 'Connection time expired. Choose a package below to get back online.';
+        }
+
         return view('customer.portal', [
             'packages' => $packages,
             'deviceMac' => $deviceMac,
             'hotspotLoginUrl' => $hotspotLoginUrl,
             'redirectAfterLoginUrl' => $redirectAfterLoginUrl,
             'routerId' => $router?->id,
+            'expiredNotice' => $expiredNotice,
+            'activeExpiresAt' => $activeExpiresAt,
         ]);
     }
 
